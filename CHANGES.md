@@ -1,0 +1,263 @@
+# Changes
+
+Generated from this tree. One line per change: each hunk of a patch against an
+upstream project, and each new file of ours.
+
+## Against PS5Upload v12.6.46 (`helper-patches/`)
+
+| Patch | What it adds | File | Old lines | New lines | Added | Removed | In |
+|---|---|---|---|---|---:|---:|---|
+| 0001 | cheats: "_silent" flag, no on-screen notice when such a cheat is switched | `payload/src/cheats.c` | 653,6 | 653,7 | 1 | 0 | `typedef struct {` |
+| 0001 | cheats: "_silent" flag, no on-screen notice when such a cheat is switched | `payload/src/cheats.c` | 834,6 | 835,10 | 4 | 0 | `static int parse_json_file(const char *json, size_t json_len,` |
+| 0001 | cheats: "_silent" flag, no on-screen notice when such a cheat is switched | `payload/src/cheats.c` | 3662,7 | 3667,8 | 2 | 1 | `int cheats_toggle(const char *title_id, int mod_index, int turn_on,` |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `Makefile` | 1367,6 | 1367,12 | 6 | 0 | `test-payload: payload` |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `payload/include/cheats_daily.h` | 0,0 | 1,35 | 35 | 0 |  |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `payload/include/cheats_session.h` | 99,6 | 99,9 | 3 | 0 | `typedef struct {` |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `payload/src/cheats.c` | 28,6 | 28,7 | 1 | 0 |  |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `payload/src/cheats.c` | 654,6 | 655,8 | 2 | 0 | `typedef struct {` |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `payload/src/cheats.c` | 795,6 | 798,13 | 7 | 0 | `static int parse_json_file(const char *json, size_t json_len,` |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `payload/src/cheats.c` | 839,6 | 849,7 | 1 | 0 | `static int parse_json_file(const char *json, size_t json_len,` |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `payload/src/cheats.c` | 1623,6 | 1634,27 | 21 | 0 | `static void game_versions_of(pid_t pid, const char *title, game_ver_t *v) {` |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `payload/src/cheats.c` | 2555,6 | 2587,7 | 1 | 0 | `static int sess_list(void *ctx, const char *title, cheats_item_t *items, int max` |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `payload/src/cheats.c` | 2598,6 | 2631,12 | 6 | 0 | `static int sess_apply(void *vctx, cheats_session_t *s, const cheats_item_t *it,` |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `payload/src/cheats.c` | 3620,6 | 3659,9 | 3 | 0 | `int cheats_toggle(const char *title_id, int mod_index, int turn_on,` |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `payload/src/cheats_session.c` | 139,7 | 139,7 | 1 | 1 | `static int applied(cheats_session_t *s, cheats_entry_t *e, int reapply, uint64_t` |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `payload/src/cheats_session.c` | 311,10 | 311,12 | 6 | 4 | `int cheats_session_pass(cheats_session_t *s, int pid, const char *title, uint64_` |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `payload/tests/cheats_daily_selftest.c` | 0,0 | 1,51 | 51 | 0 |  |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `payload/tests/cheats_session_selftest.c` | 29,6 | 29,7 | 1 | 0 | `typedef struct {` |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `payload/tests/cheats_session_selftest.c` | 62,6 | 63,7 | 1 | 0 | `static int f_list(void *ctx, const char *title, cheats_item_t *items, int max, c` |
+| 0002 | cheats: "_version_lock" for a cheat file; silent cheats stay out of launch and change notices | `payload/tests/cheats_session_selftest.c` | 767,7 | 769,38 | 31 | 0 | `static void test_sched_idle(void) {` |
+| 0003 | cheats: "_requires", order rules between cheats (never on before what it needs, never off under a dependent) | `payload/include/cheats_daily.h` | 8,6 | 8,10 | 4 | 0 |  |
+| 0003 | cheats: "_requires", order rules between cheats (never on before what it needs, never off under a dependent) | `payload/include/cheats_daily.h` | 32,4 | 36,51 | 47 | 0 | `static inline int cd_version_lock_ok(const char *want, const char *content, cons` |
+| 0003 | cheats: "_requires", order rules between cheats (never on before what it needs, never off under a dependent) | `payload/src/cheats.c` | 648,6 | 648,14 | 8 | 0 | `typedef struct {` |
+| 0003 | cheats: "_requires", order rules between cheats (never on before what it needs, never off under a dependent) | `payload/src/cheats.c` | 657,6 | 665,16 | 10 | 0 | `typedef struct {` |
+| 0003 | cheats: "_requires", order rules between cheats (never on before what it needs, never off under a dependent) | `payload/src/cheats.c` | 703,6 | 721,9 | 3 | 0 | `static void cheat_mod_clear(cheat_mod_t *m) {` |
+| 0003 | cheats: "_requires", order rules between cheats (never on before what it needs, never off under a dependent) | `payload/src/cheats.c` | 710,6 | 731,7 | 1 | 0 | `static int cheat_mod_copy(cheat_mod_t *dst, const cheat_mod_t *m) {` |
+| 0003 | cheats: "_requires", order rules between cheats (never on before what it needs, never off under a dependent) | `payload/src/cheats.c` | 719,6 | 741,16 | 10 | 0 | `static int cheat_mod_copy(cheat_mod_t *dst, const cheat_mod_t *m) {` |
+| 0003 | cheats: "_requires", order rules between cheats (never on before what it needs, never off under a dependent) | `payload/src/cheats.c` | 791,6 | 823,66 | 60 | 0 | `static int mem_add_piece(void *ctx, const char *offset, const char *on, const ch` |
+| 0003 | cheats: "_requires", order rules between cheats (never on before what it needs, never off under a dependent) | `payload/src/cheats.c` | 850,6 | 942,14 | 8 | 0 | `static int parse_json_file(const char *json, size_t json_len,` |
+| 0003 | cheats: "_requires", order rules between cheats (never on before what it needs, never off under a dependent) | `payload/src/cheats.c` | 920,6 | 1020,7 | 1 | 0 | `static int parse_json_file(const char *json, size_t json_len,` |
+| 0003 | cheats: "_requires", order rules between cheats (never on before what it needs, never off under a dependent) | `payload/src/cheats.c` | 2271,6 | 2372,63 | 57 | 0 | `static int xml_reapply_locked(pid_t pid, cheat_mod_t *mod, apply_hook_t *hk, cha` |
+| 0003 | cheats: "_requires", order rules between cheats (never on before what it needs, never off under a dependent) | `payload/src/cheats.c` | 2351,6 | 2509,17 | 11 | 0 | `static int apply_mod_locked(pid_t pid, intptr_t base, cheat_mod_t *mod, int turn` |
+| 0003 | cheats: "_requires", order rules between cheats (never on before what it needs, never off under a dependent) | `payload/tests/cheats_daily_selftest.c` | 39,9 | 39,46 | 37 | 0 | `static void test_version_lock(void) {` |
+| 0004 | cheats: heartbeat cheats ("latch" and "hold"), dead-man watchdog, POST /api/cheats/heartbeat | `payload/include/cheats.h` | 44,6 | 44,14 | 8 | 0 | `int cheats_list_mods(const char *title_id, char *buf, size_t cap,` |
+| 0004 | cheats: heartbeat cheats ("latch" and "hold"), dead-man watchdog, POST /api/cheats/heartbeat | `payload/include/cheats_daily.h` | 12,10 | 12,20 | 10 | 0 |  |
+| 0004 | cheats: heartbeat cheats ("latch" and "hold"), dead-man watchdog, POST /api/cheats/heartbeat | `payload/include/cheats_daily.h` | 83,4 | 93,41 | 37 | 0 | `static inline int cd_need_ok(int turning_on, int read_ok, int on, int n) {` |
+| 0004 | cheats: heartbeat cheats ("latch" and "hold"), dead-man watchdog, POST /api/cheats/heartbeat | `payload/src/cheats.c` | 29,6 | 29,7 | 1 | 0 |  |
+| 0004 | cheats: heartbeat cheats ("latch" and "hold"), dead-man watchdog, POST /api/cheats/heartbeat | `payload/src/cheats.c` | 675,6 | 676,10 | 4 | 0 | `typedef struct {` |
+| 0004 | cheats: heartbeat cheats ("latch" and "hold"), dead-man watchdog, POST /api/cheats/heartbeat | `payload/src/cheats.c` | 950,6 | 955,16 | 10 | 0 | `static int parse_json_file(const char *json, size_t json_len,` |
+| 0004 | cheats: heartbeat cheats ("latch" and "hold"), dead-man watchdog, POST /api/cheats/heartbeat | `payload/src/cheats.c` | 2697,8 | 2712,9 | 3 | 2 | `static int slots_load(const char *title) {` |
+| 0004 | cheats: heartbeat cheats ("latch" and "hold"), dead-man watchdog, POST /api/cheats/heartbeat | `payload/src/cheats.c` | 3397,6 | 3413,249 | 243 | 0 | `static void ensure_dir(const char *path) {` |
+| 0004 | cheats: heartbeat cheats ("latch" and "hold"), dead-man watchdog, POST /api/cheats/heartbeat | `payload/src/cheats.c` | 3439,6 | 3698,13 | 7 | 0 | `void cheats_init(void) {` |
+| 0004 | cheats: heartbeat cheats ("latch" and "hold"), dead-man watchdog, POST /api/cheats/heartbeat | `payload/src/cheats.c` | 3828,10 | 4094,14 | 6 | 2 | `int cheats_toggle(const char *title_id, int mod_index, int turn_on,` |
+| 0004 | cheats: heartbeat cheats ("latch" and "hold"), dead-man watchdog, POST /api/cheats/heartbeat | `payload/src/cheats.c` | 3854,7 | 4124,7 | 1 | 1 | `int cheats_toggle(const char *title_id, int mod_index, int turn_on,` |
+| 0004 | cheats: heartbeat cheats ("latch" and "hold"), dead-man watchdog, POST /api/cheats/heartbeat | `payload/src/webui_api.c` | 45,6 | 45,7 | 1 | 0 |  |
+| 0004 | cheats: heartbeat cheats ("latch" and "hold"), dead-man watchdog, POST /api/cheats/heartbeat | `payload/src/webui_api.c` | 2409,6 | 2410,31 | 25 | 0 | `static int need_title(int fd, const char *b, size_t n, char *out, size_t cap) {` |
+| 0004 | cheats: heartbeat cheats ("latch" and "hold"), dead-man watchdog, POST /api/cheats/heartbeat | `payload/src/webui_api.c` | 3457,6 | 3483,7 | 1 | 0 | `static const struct {` |
+| 0004 | cheats: heartbeat cheats ("latch" and "hold"), dead-man watchdog, POST /api/cheats/heartbeat | `payload/tests/cheats_daily_selftest.c` | 74,11 | 74,35 | 24 | 0 | `static void test_need_ok(void) {` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/include/cheats_daily.h` | 20,7 | 20,13 | 7 | 1 |  |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/include/cheats_daily.h` | 93,6 | 99,51 | 45 | 0 | `static inline int cd_need_ok(int turning_on, int read_ok, int on, int n) {` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/src/cheats.c` | 647,6 | 647,8 | 2 | 0 | `typedef struct {` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/src/cheats.c` | 655,6 | 657,7 | 1 | 0 | `typedef struct {` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/src/cheats.c` | 680,6 | 683,7 | 1 | 0 | `typedef struct {` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/src/cheats.c` | 810,6 | 814,8 | 2 | 0 | `typedef struct {` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/src/cheats.c` | 824,6 | 830,8 | 2 | 0 | `static int mem_add_piece(void *ctx, const char *offset, const char *on, const ch` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/src/cheats.c` | 864,8 | 872,11 | 4 | 1 | `static void needs_resolve(cheat_file_t *cf) {` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/src/cheats.c` | 873,6 | 884,7 | 1 | 0 | `static void needs_resolve(cheat_file_t *cf) {` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/src/cheats.c` | 993,13 | 1005,15 | 3 | 1 | `static int parse_json_file(const char *json, size_t json_len,` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/src/cheats.c` | 1021,6 | 1035,8 | 2 | 0 | `static int parse_json_file(const char *json, size_t json_len,` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/src/cheats.c` | 1029,6 | 1045,12 | 6 | 0 | `static int parse_json_file(const char *json, size_t json_len,` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/src/cheats.c` | 1633,6 | 1655,10 | 4 | 0 | `static int resolve_mod_locs(pid_t pid, intptr_t base, const cheat_mod_t *mod, ch` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/src/cheats.c` | 2394,6 | 2420,46 | 40 | 0 | `static int locs_all(const cheat_loc_t *l, int n, int want) {` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/src/cheats.c` | 2412,6 | 2478,15 | 9 | 0 | `static int needs_check(pid_t pid, intptr_t base, const cheat_mod_t *mod, int tur` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/src/cheats.c` | 3429,6 | 3504,7 | 1 | 0 | `static struct {` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/src/cheats.c` | 3547,6 | 3623,33 | 27 | 0 | `static const char *beat_pass_locked(pid_t pid, intptr_t base, const char *title,` |
+| 0005 | cheats: read-only check locations ("_ptr", "_mask"); a latch waits until its checks have held for 2 s | `payload/tests/cheats_daily_selftest.c` | 97,12 | 97,40 | 28 | 0 | `static void test_heartbeat(void) {` |
+
+66 changes.
+
+## Against Veyra v2.2.2 (`pc/veyra-patches/`)
+
+| Patch | What it adds | File | Old lines | New lines | Added | Removed | In |
+|---|---|---|---|---|---:|---:|---|
+| 0001 |  | `CMakeLists.txt` | 351,6 | 351,8 | 2 | 0 | `target_link_libraries(veyra_runtime_probe PRIVATE veyra_gfx)` |
+| 0001 |  | `CMakeLists.txt` | 565,7 | 567,7 | 1 | 1 | `if(EXISTS "${VEYRA_CUDA_DRIVER_INCLUDE_DIR}/cuda.h")` |
+| 0001 |  | `CMakeLists.txt` | 1383,6 | 1385,12 | 6 | 0 | `include_directories(${FFMPEG_INCLUDE_DIRS})` |
+| 0001 |  | `include/veyra/ngx/DlssFgBackend.h` | 66,6 | 66,8 | 2 | 0 | `public:` |
+| 0001 |  | `include/veyra/ngx/DlssFgBackend.h` | 74,6 | 76,10 | 4 | 0 | `public:` |
+| 0001 |  | `include/veyra/ngx/DlssFgBackend.h` | 123,6 | 129,7 | 1 | 0 | `private:` |
+| 0001 |  | `include/veyra/pipeline/CaptureUploadFrame.h` | 1,4 | 1,6 | 2 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/CaptureUploadFrame.h` | 70,6 | 72,23 | 17 | 0 | `struct CaptureUploadFrame {` |
+| 0001 |  | `include/veyra/pipeline/EnhanceGraph.h` | 1,4 | 1,5 | 1 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/EnhanceGraph.h` | 606,6 | 607,20 | 14 | 0 | `struct EnhanceGraphDesc {` |
+| 0001 |  | `include/veyra/pipeline/EnhanceGraph.h` | 684,6 | 699,13 | 7 | 0 | `public:` |
+| 0001 |  | `include/veyra/pipeline/EnhanceGraph.h` | 951,6 | 973,10 | 4 | 0 | `public:` |
+| 0001 |  | `include/veyra/pipeline/ExtGuide40.h` | 0,0 | 1,115 | 115 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuide40Align.h` | 0,0 | 1,85 | 85 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuide40Delivery.h` | 0,0 | 1,152 | 152 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideCadence.h` | 0,0 | 1,41 | 41 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideCamera.h` | 0,0 | 1,143 | 143 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideDecider.h` | 0,0 | 1,384 | 384 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideFreeze.h` | 0,0 | 1,57 | 57 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideHeartbeat.h` | 0,0 | 1,95 | 95 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideSecondSlot.h` | 0,0 | 1,493 | 493 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideSecondSlotEncodeCore.h` | 0,0 | 1,321 | 321 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideSecondSlotPacketCore.h` | 0,0 | 1,78 | 78 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideSecondSlotUpload.h` | 0,0 | 1,82 | 82 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideUpload.h` | 0,0 | 1,75 | 75 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideV2.h` | 0,0 | 1,233 | 233 | 0 |  |
+| 0001 |  | `shaders/ExtGuideSecondSlotDecode.hlsl` | 0,0 | 1,199 | 199 | 0 |  |
+| 0001 |  | `shaders/ExtGuideSecondSlotEncode.hlsl` | 0,0 | 1,63 | 63 | 0 |  |
+| 0001 |  | `shaders/ExtGuideSecondSlotEncode2.hlsl` | 0,0 | 1,66 | 66 | 0 |  |
+| 0001 |  | `shaders/ExtGuideSecondSlotFinalize.hlsl` | 0,0 | 1,13 | 13 | 0 |  |
+| 0001 |  | `shaders/ExtGuideSecondSlotPacket.hlsl` | 0,0 | 1,24 | 24 | 0 |  |
+| 0001 |  | `src/engine/EngineController.cpp` | 42,6 | 42,9 | 3 | 0 |  |
+| 0001 |  | `src/engine/EngineController.cpp` | 1574,6 | 1577,19 | 13 | 0 | `void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s` |
+| 0001 |  | `src/engine/EngineController.cpp` | 3267,7 | 3283,100 | 94 | 1 | `void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s` |
+| 0001 |  | `src/engine/EngineController.cpp` | 3309,7 | 3418,7 | 1 | 1 | `void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s` |
+| 0001 |  | `src/engine/EngineController.cpp` | 3822,6 | 3931,7 | 1 | 0 | `void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s` |
+| 0001 |  | `src/ngx/DlssFgBackend.cpp` | 254,10 | 254,13 | 5 | 2 | `bool DlssFgBackend::create(ID3D12GraphicsCommandList* cmdList,NVSDK_NGX_Paramete` |
+| 0001 |  | `src/ngx/DlssFgBackend.cpp` | 358,6 | 361,12 | 6 | 0 | `bool DlssFgBackend::evaluate(ID3D12GraphicsCommandList* cmdList,` |
+| 0001 |  | `src/ngx/DlssFgBackend.cpp` | 400,6 | 409,22 | 16 | 0 | `bool DlssFgBackend::evaluate(ID3D12GraphicsCommandList* cmdList,` |
+| 0001 |  | `src/ngx/DlssFgBackend.cpp` | 409,12 | 434,14 | 5 | 3 | `bool DlssFgBackend::evaluate(ID3D12GraphicsCommandList* cmdList,` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 770,6 | 770,11 | 5 | 0 | `bool EnhanceGraph::dispatchSlotPasses(ID3D12GraphicsCommandList* list,const std:` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 804,8 | 809,20 | 13 | 1 | `bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc, const std::atomic<bo` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 2327,6 | 2344,7 | 1 | 0 | `bool EnhanceGraph::initNgxFeatures(const std::atomic<bool>* rdna3StartupCancel)` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 2357,6 | 2375,7 | 1 | 0 | `bool EnhanceGraph::initNgxFeatures(const std::atomic<bool>* rdna3StartupCancel)` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 4861,7 | 4880,10 | 4 | 1 | `bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 5045,7 | 5067,8 | 2 | 1 | `bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 5055,6 | 5078,23 | 17 | 0 | `bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 9,6 | 9,9 | 3 | 0 |  |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 501,7 | 504,85 | 79 | 1 | `static void commitCaptureSample(const CaptureMediaLayout& layout,const uint8_t*` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 513,10 | 594,12 | 2 | 0 | `static bool writeCaptureFrame(const CaptureMediaLayout& layout,const uint8_t* da` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 541,6 | 624,19 | 13 | 0 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 703,7 | 799,7 | 1 | 1 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 748,7 | 844,10 | 4 | 1 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 757,7 | 856,7 | 1 | 1 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 902,7 | 1001,7 | 1 | 1 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 967,6 | 1066,64 | 58 | 0 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 985,7 | 1142,7 | 1 | 1 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 997,6 | 1154,7 | 1 | 0 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 1021,6 | 1179,24 | 18 | 0 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 2668,7 | 2844,7 | 1 | 1 | `void CaptureCardSource::closeGraph(bool stopped)noexcept{` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 2677,7 | 2853,7 | 1 | 1 | `void CaptureCardSource::closeGraph(bool stopped)noexcept{` |
+| 0001 |  | `tools/extguide/main.cpp` | 0,0 | 1,278 | 278 | 0 |  |
+
+62 changes.
+
+## New files
+
+Every published file that is not a patch against another project and not the licence text.
+
+| File | Lines | What it is |
+|---|---:|---|
+| `README.md` | 152 | Front page. |
+| `PENDING.md` | 22 | What is not done yet. |
+| `CHANGES.md` | generated | Generated from this tree. |
+| `CREDITS.md` | 73 | Who built what this builds on; licences. |
+| `docs/data-format.md` | 239 | Documentation. |
+| `docs/how-it-works.md` | 186 | Documentation. |
+| `docs/known-limits.md` | 160 | Documentation. |
+| `docs/profiles.json` | 194 | Documentation. |
+| `docs/profiles.md` | 75 | Documentation. |
+| `docs/setup.md` | 232 | Documentation. |
+| `console/stub/README.md` | 96 | Console stub: source and build script. |
+| `console/stub/bind.c` | 87 | Fills the descriptor table and the dispatch packets for one frame. |
+| `console/stub/build.py` | 245 | Builds the packer programs and the stub, writes one starting state per profile, runs the host test, compares with the published hashes. |
+| `console/stub/dcb.c` | 69 | Appends the packets to the game's command buffer the way the game itself does. |
+| `console/stub/dispatch_template.py` | 44 | The 148-byte GPU packet sequence for the packer's dispatch. |
+| `console/stub/entry.c` | 945 | The per-frame logic: switches, phases, guards, the data flip, the flip-rate value, stop and teardown. |
+| `console/stub/hook.S` | 26 | Entry from the game's per-frame flip call. |
+| `console/stub/host_test.c` | 1312 | Runs the per-frame logic against mocks on your own machine. |
+| `console/stub/layout.c` | 99 | Prints the offsets of the state block's fields (used by the build and for reading status). |
+| `console/stub/profile.h` | 179 | The profile block: every number that depends on output size, rhythm and data format. |
+| `console/stub/setup.c` | 470 | Memory for the data pictures, the descriptor table and the packer program; the program header (see `../packer/HEADER.md`). |
+| `console/stub/stub.ld` | 8 | Places the code at its address in the game. |
+| `console/stub40/README.md` | 104 | 40 fps sender: source and build script. |
+| `console/stub40/build.py` | 169 | Builds the GPU programs (`../packer`), the code and the starting state, runs the host test, compares with the published hashes. |
+| `console/stub40/entry.c` | 343 | The whole sender: checks, setup, the flip-interval value, the seven GPU passes and two data flips queued before each game flip, the slow-frame watch, stop. |
+| `console/stub40/host_test.c` | 396 | Runs the sender's logic against mocks on your own machine. |
+| `console/stub40/layout.c` | 18 | Prints the offsets of the state's fields (used by the build and for reading status). |
+| `console/stub40/stub.ld` | 8 | Places the code at its address in the game. |
+| `console/packer/ExtGuideSecondSlotEncodeCore.h` | 323 | The tile encoder in plain C, shared with the PC side, which compiles the same file as HLSL for its GPU tests. |
+| `console/packer/ExtGuideSecondSlotPacketCore.h` | 80 | The packet assembly in plain C, shared with the PC side in the same way. |
+| `console/packer/HEADER.md` | 32 | About the 304-byte program header, which is not in this repo. |
+| `console/packer/README.md` | 56 | GPU packer programs, references and simulators. |
+| `console/packer/build.py` | 134 | Assembles both programs with llvm-mc, checks their disassembly and hashes, and derives the SDR program from `packer_cs_v2.s`. |
+| `console/packer/build_slot2_blob.py` | 54 | Puts `packer_cs_v2.bin` and the six entries into one compressed bundle for the 40 fps sender's state. |
+| `console/packer/build_slot2_native.py` | 115 | Compiles the four `.cl` files for the console GPU and cuts out the six entries as flat code; checks that each stands alone. |
+| `console/packer/lz4_optimal.py` | 71 | The compressor for that bundle (LZ4 block format, own code) and a Python copy of the sender's unpacker. |
+| `console/packer/pack.py` | 84 | Bit-exact reference for format v1 packing and unpacking. |
+| `console/packer/pack2.py` | 244 | Reference for format v2: any size, header, frame counter, level ramp, the 6-bit layout; also makes test streams for the PC side. |
+| `console/packer/packer_cs.s` | 75 | The first program (372 bytes, 63 instructions): fixed 2560x1440, format v1. |
+| `console/packer/packer_cs_v2.s` | 160 | The program the stub loads (840 bytes). |
+| `console/packer/sim_packer_cs.py` | 518 | Runs the first program's assembled bytes, instruction by instruction, over four whole synthetic frames and compares with `pack.py`. |
+| `console/packer/sim_packer_cs_v2.py` | 289 | The same for the new program and the SDR program against `pack2.py` (1440p v1 and v2, 1080p, 4K, the 6-bit layout, SDR), and checks that Standard equals the first program. |
+| `console/packer/slot2_decompress.h` | 21 | The unpacker the sender runs at setup. |
+| `console/packer/slot2_encode.cl` | 48 | Compresses one tile per thread group into its record (Rice codes, check word). |
+| `console/packer/slot2_gather.cl` | 91 | 40 fps profile, detail picture: reads the game's motion and depth at four sites per base cell and writes each 8 x 8 cell tile's differences from the base picture. |
+| `console/packer/slot2_packet.cl` | 20 | Three entries that assemble the packet: scan (lengths, and which tiles to leave out if they do not all fit), copy, header CRC. |
+| `console/packer/slot2_sync64.h` | 42 | Sums, minimum and prefix sums across the 64 threads of a group. |
+| `console/packer/slot2_wire.cl` | 17 | Writes the detail picture: header, level ramp and the packet, one byte per pixel. |
+| `console/profiles/README.md` | 37 | Profile numbers. |
+| `console/profiles/profile_data.py` | 300 | The numbers of every profile, and the checks a profile block must pass. |
+| `console/profiles/profile_status.json` | 53 | What has run on a console, per profile. |
+| `console/cheat-file/README.md` | 43 | Builder for the PS5Upload cheat files. |
+| `console/cheat-file/build_cheat_file.py` | 279 | Builder for the PS5Upload cheat files. |
+| `helper-patches/README.md` | 25 | Changes to PS5Upload (GPL-3.0-or-later), as patches on v12.6.46. |
+| `pc/README.md` | 153 |  |
+| `pc/reference/include/veyra/pipeline/ExtGuideSecondSlot.h` | 493 | Reference codec for the data pictures. |
+| `pc/settings/40fps/extguide.ini` | 6 |  |
+| `pc/settings/60hz/extguide.ini` | 7 |  |
+| `pc/settings/README.md` | 25 |  |
+| `pc/settings/extguide-heartbeat.cfg` | 4 |  |
+| `pc/tests/README.md` | 183 | Offline tests for the PC side. |
+| `pc/tests/camera_test.cpp` | 67 | Offline tests for the PC side. |
+| `pc/tests/decider_test.cpp` | 77 | Offline tests for the PC side. |
+| `pc/tests/feat_dump.cpp` | 25 | Offline tests for the PC side. |
+| `pc/tests/freeze_test.cpp` | 60 | Offline tests for the PC side. |
+| `pc/tests/kernel_emulator/cl_prelude.h` | 27 | Offline tests for the PC side. |
+| `pc/tests/kernel_emulator/emu_main.cpp` | 159 | Offline tests for the PC side. |
+| `pc/tests/kernel_emulator/emu_runtime.h` | 50 | Offline tests for the PC side. |
+| `pc/tests/kernel_emulator/fiber_arm64.S` | 39 | Offline tests for the PC side. |
+| `pc/tests/kernel_emulator/prep_kernels.py` | 37 | Offline tests for the PC side. |
+| `pc/tests/kernel_emulator/run_kernel_emulator.py` | 60 | Offline tests for the PC side. |
+| `pc/tests/mkscaled.py` | 41 | Offline tests for the PC side. |
+| `pc/tests/rec_test.cpp` | 23 | Offline tests for the PC side. |
+| `pc/tests/receiver_test_crt.h` | 12 | Offline tests for the PC side. |
+| `pc/tests/run_receiver_tests.py` | 164 | Offline tests for the PC side. |
+| `pc/tests/sizerule_test.cpp` | 54 | Offline tests for the PC side. |
+| `pc/tests/synth_static.py` | 38 | Offline tests for the PC side. |
+| `pc/tests/test_cadence.cpp` | 31 | Offline tests for the PC side. |
+| `pc/tests/test_forty.cpp` | 79 | Offline tests for the PC side. |
+| `pc/tests/test_forty_align.cpp` | 73 | Offline tests for the PC side. |
+| `pc/tests/test_forty_delivery.cpp` | 122 | Offline tests for the PC side. |
+| `pc/tests/test_forty_trace.cpp` | 115 | Offline tests for the PC side. |
+| `pc/tests/test_hidden_data.cpp` | 104 | Offline tests for the PC side. |
+| `pc/tests/test_second_slot.cpp` | 65 | Offline tests for the PC side. |
+| `pc/tests/test_sixty_p010.cpp` | 130 | Offline tests for the PC side. |
+| `pc/tests/test_sixty_pairing.cpp` | 57 | Offline tests for the PC side. |
+| `pc/tests/test_zero_channels.cpp` | 11 | Offline tests for the PC side. |
+| `pc/tests/traces/oversize-camera.trace` | 244 | Offline tests for the PC side. |
+| `pc/tests/traces/oversize-driving.trace` | 244 | Offline tests for the PC side. |
+| `pc/tests/traces/physical-data-first.headers` | 96 | Offline tests for the PC side. |
+| `pc/tests/traces/physical-data-first.trace` | 101 | Offline tests for the PC side. |
+| `pc/tests/traces/reordered-real-pictures.trace` | 101 | Offline tests for the PC side. |
+| `pc/tests/traces/stale-base-burst.trace` | 100 | Offline tests for the PC side. |
+| `pc/tests/v2_test.cpp` | 61 | Offline tests for the PC side. |
+| `pc/tests/v2rules_test.cpp` | 57 | Offline tests for the PC side. |
+| `pc/tools/capture_trace.cpp` | 97 | PC-side tools. |
+| `pc/tools/portable/intrin.h` | 5 | PC-side tools. |
+| `tools/make_profiles.py` | 166 | Tools: data picture viewer and profile tables. |
+| `tools/view_data_picture.py` | 144 | Tools: data picture viewer and profile tables. |
+| `.gitignore` | 8 | Keeps build outputs out of git. |
+| `.github/FUNDING.yml` | 3 | Sponsor button: the tip jar account. |
+| `assets/logo-dark.svg` | 33 | The project logo, our own drawing. |
+| `assets/logo.svg` | 30 | The project logo, our own drawing. |
+| `console/unlocker-trigger/.gitignore` | 2 |  |
+| `console/unlocker-trigger/Makefile` | 28 |  |
+| `console/unlocker-trigger/README.md` | 66 |  |
+| `console/unlocker-trigger/gtavi-unlocker-trigger.c` | 444 | The payload: process list, the setting, the loader request, the log. |
+| `console/unlocker-trigger/host_test.c` | 248 | Tests of the rules. |
+| `console/unlocker-trigger/trigger_core.c` | 124 |  |
+| `console/unlocker-trigger/trigger_core.h` | 81 |  |

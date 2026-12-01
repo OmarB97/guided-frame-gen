@@ -1,0 +1,341 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: quietsilicon <363630944+quietsilicon@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 00:00:00 +0000
+Subject: [PATCH 2/5] cheats: "_version_lock" for a cheat file; silent cheats
+ stay out of launch and change notices
+
+---
+ Makefile                                |  6 +++
+ payload/include/cheats_daily.h          | 35 +++++++++++++++++
+ payload/include/cheats_session.h        |  3 ++
+ payload/src/cheats.c                    | 42 ++++++++++++++++++++
+ payload/src/cheats_session.c            | 12 +++---
+ payload/tests/cheats_daily_selftest.c   | 51 +++++++++++++++++++++++++
+ payload/tests/cheats_session_selftest.c | 33 ++++++++++++++++
+ 7 files changed, 177 insertions(+), 5 deletions(-)
+ create mode 100644 payload/include/cheats_daily.h
+ create mode 100644 payload/tests/cheats_daily_selftest.c
+
+diff --git a/Makefile b/Makefile
+index 6588222e..ec2c9449 100644
+--- a/Makefile
++++ b/Makefile
+@@ -1367,6 +1367,12 @@ test-payload: payload
+ 		$(PAYLOAD_DIR)/tests/cheats_session_selftest.c
+ 	@$(RUN_LIMITED) $(SELFTEST_DIR)/ps5upload-cheats-session-selftest
+ 	@echo "✓ saved cheats apply once the game's code is loaded, are put back when the game undoes them, and say why when they cannot"
++	@echo "Running daily-use cheat fields self-test (host build)..."
++	@cc -O2 -Wall -Wextra -Werror -I$(PAYLOAD_DIR)/include \
++		-o $(SELFTEST_DIR)/ps5upload-cheats-daily-selftest \
++		$(PAYLOAD_DIR)/tests/cheats_daily_selftest.c
++	@$(RUN_LIMITED) $(SELFTEST_DIR)/ps5upload-cheats-daily-selftest
++	@echo "✓ a version-locked cheat file applies only to its own game version"
+ 	@echo "Running XML game patch self-test (host build)..."
+ 	@cc -O2 -Wall -Wextra -Werror -I$(PAYLOAD_DIR)/include \
+ 		-o $(SELFTEST_DIR)/ps5upload-game-patch-selftest \
+diff --git a/payload/include/cheats_daily.h b/payload/include/cheats_daily.h
+new file mode 100644
+index 00000000..1a50085e
+--- /dev/null
++++ b/payload/include/cheats_daily.h
+@@ -0,0 +1,35 @@
++#ifndef PS5UPLOAD_CHEATS_DAILY_H
++#define PS5UPLOAD_CHEATS_DAILY_H
++
++/* cheats_daily — the pure decisions behind three opt-in cheat-file fields for a patch that runs
++ * every day rather than once (a capture patch: code caves, a hook, and request bytes):
++ *
++ *   "_version_lock": true   (the file's own key) the file applies only to the game version in its
++ *                           "version" field. A memory cheat has no pattern to find, so after a game
++ *                           update its writes would land in whatever the new build keeps at those
++ *                           addresses. Unknown installed version, or no "version": nothing applies.
++ *
++ * Header-only and free of console calls, like cheats_json.h, so tests/cheats_daily_selftest.c runs
++ * it on the host. */
++#include <stddef.h>
++#include <string.h>
++
++#include "cheats_json.h"
++
++/* The file's own key `key` holds true. */
++static inline int cd_top_true(const char *json, const char *key) {
++    const char *v = json ? cj_top_value(json, key) : NULL;
++    return v && strncmp(v, "true", 4) == 0;
++}
++
++/* "_version_lock": may a cheat made for version `want` go on in a game whose console-reported
++ * versions are `content` (contentVersion, "01.002.001") and `app` (APP_VER)? Exact match only:
++ * no "mask" or "all" (those are for XML game patches), and an unknown installed version is a no. */
++static inline int cd_version_lock_ok(const char *want, const char *content, const char *app) {
++    if (!want || !want[0]) return 0;
++    if (content && content[0] && strcmp(want, content) == 0) return 1;
++    if (app && app[0] && strcmp(want, app) == 0) return 1;
++    return 0;
++}
++
++#endif /* PS5UPLOAD_CHEATS_DAILY_H */
+diff --git a/payload/include/cheats_session.h b/payload/include/cheats_session.h
+index 5319d6fc..4d8885e4 100644
+--- a/payload/include/cheats_session.h
++++ b/payload/include/cheats_session.h
+@@ -99,6 +99,9 @@ typedef struct {
+     int      flat;                         /* its index in the mod list; -1 for a patch */
+     int      slot;                         /* cheats.c's own handle, passed back to it */
+     char     name[CHEATS_SESSION_NAME_MAX];
++    int      silent;                       /* "_silent" in its file: no notice when it applies or
++                                            * the game changes it (a capture patch's notice would
++                                            * cover the frames it sends); failures still say so */
+ } cheats_item_t;
+ 
+ typedef struct {
+diff --git a/payload/src/cheats.c b/payload/src/cheats.c
+index dcf15327..2e0b6e35 100644
+--- a/payload/src/cheats.c
++++ b/payload/src/cheats.c
+@@ -28,6 +28,7 @@
+ #include "cheats.h"
+ #include "cheats_list.h"
+ #include "cheats_json.h"
++#include "cheats_daily.h"
+ #include "cheats_jbuf.h"
+ #include "cheats_xml_attr.h"
+ #include "notif.h"
+@@ -654,6 +655,8 @@ typedef struct {
+     char        module_name[128];
+     int         enabled;        /* persisted toggle state */
+     int         silent;         /* "_silent": true in the cheat file: no console notification on toggle */
++    char        lock_ver[32];   /* "_version_lock" (the file's own key): the file's "version"; the cheat
++                                 * goes on only in that installed game version ("?" = none given) */
+     int         incomplete;     /* the file had more than the parser could hold: never apply */
+     /* An XML game patch entry (format 4): its file and <Metadata> index. Its lines are read
+      * from the file when it is applied (there can be hundreds), not held in mem[]. */
+@@ -795,6 +798,13 @@ static int parse_json_file(const char *json, size_t json_len,
+     cj_top_str(json, "id", cf->title_id, sizeof(cf->title_id));
+     cj_top_str(json, "name", cf->game_name, sizeof(cf->game_name));
+     cj_top_str(json, "process", cf->process, sizeof(cf->process));
++    /* "_version_lock": every cheat of the file carries the file's version, checked before it goes
++     * on (lock_refuses). No "version" given: "?", which no game reports, so nothing applies. */
++    char lock_ver[32] = "";
++    if (cd_top_true(json, "_version_lock")) {
++        cj_top_str(json, "version", lock_ver, sizeof lock_ver);
++        if (!lock_ver[0]) snprintf(lock_ver, sizeof lock_ver, "?");
++    }
+ 
+     /* Find "mods":[ */
+     const char *p = strstr(json, "\"mods\"");
+@@ -839,6 +849,7 @@ static int parse_json_file(const char *json, size_t json_len,
+         if (json_bool(mod_buf, "_silent", &bval) == 0) {
+             m->silent = bval;   /* e.g. a capture patch's RUN switch: a toast would cover the frames it sends */
+         }
++        snprintf(m->lock_ver, sizeof m->lock_ver, "%s", lock_ver);
+ 
+         /* Parse memory array */
+         const char *mp = strstr(mod_buf, "\"memory\"");
+@@ -1623,6 +1634,27 @@ static void game_versions_of(pid_t pid, const char *title, game_ver_t *v) {
+     g_gv_cache.v = *v;
+ }
+ 
++/* "_version_lock": 0 when `mod` may go on in this game; -1 with `err` set when its file is for
++ * another installed version; -2 when the installed version could not be read (yet). Turning a
++ * cheat off is never refused. Under g_apply_lock (game_versions_of). */
++static int lock_refuses(pid_t pid, const char *title, const cheat_mod_t *mod, char *err,
++                        size_t err_cap) {
++    if (!mod->lock_ver[0]) return 0;
++    game_ver_t gv;
++    game_versions_of(pid, title, &gv);
++    if (cd_version_lock_ok(mod->lock_ver, gv.content, gv.app)) return 0;
++    if (!gv.content[0] && !gv.app[0]) {
++        if (err)
++            snprintf(err, err_cap, "made for game version %s; the installed version is not known "
++                     "yet; nothing was written", mod->lock_ver);
++        return -2;
++    }
++    if (err)
++        snprintf(err, err_cap, "made for game version %s, installed %s; nothing was written",
++                 mod->lock_ver, gv.content[0] ? gv.content : gv.app);
++    return -1;
++}
++
+ /* What an applied entry wrote, so it can be put back: an entry's pattern lines cannot be found
+  * again once their bytes are patched. Kept per game session (pid); under g_apply_lock. Turning an
+  * entry off that is not here means it was never applied to this session, so there is nothing to
+@@ -2555,6 +2587,7 @@ static int sess_list(void *ctx, const char *title, cheats_item_t *items, int max
+         items[k].slot = i;
+         snprintf(items[k].name, sizeof items[k].name, "%s",
+                  g_slots[i].mod->name[0] ? g_slots[i].mod->name : "Cheat");
++        items[k].silent = g_slots[i].mod->silent;
+     }
+     snprintf(game, game_cap, "%s", g_slots_game);
+     return k;
+@@ -2598,6 +2631,12 @@ static int sess_apply(void *vctx, cheats_session_t *s, const cheats_item_t *it,
+         pthread_mutex_unlock(&g_apply_lock);
+         return CHEATS_OUT_GONE;
+     }
++    int lk = lock_refuses(c->pid, c->title, mod, why, why_cap);
++    if (lk != 0) {
++        pthread_mutex_unlock(&g_apply_lock);
++        /* Another version does not change while the game runs; an unread one is asked again. */
++        return lk == -2 ? CHEATS_OUT_WAITING : CHEATS_OUT_FAILED;
++    }
+     if (mod->xml_path[0]) {
+         rc = reapply ? xml_reapply_locked(c->pid, mod, &hk, why, why_cap)
+                      : xml_apply_locked(c->pid, mod, 1, NULL, 0, &hk, why, why_cap);
+@@ -3620,6 +3659,9 @@ int cheats_toggle(const char *title_id, int mod_index, int turn_on,
+             rc = -1;
+         }
+     }
++    if (rc == 0 && (turn_on || strcmp(mod->type, "button") == 0) && /* a button always writes on */
++        lock_refuses(pid, title_id, mod, err, err_cap) != 0)
++        rc = -1;
+     if (rc == 0) rc = apply_mod_locked(pid, mod_base, mod, turn_on, keep, n_keep, NULL, err, err_cap);
+     int save_failed = 0;
+     if (rc == 0 && strcmp(mod->type, "button") != 0) {
+diff --git a/payload/src/cheats_session.c b/payload/src/cheats_session.c
+index 08749fe5..76bd0bc5 100644
+--- a/payload/src/cheats_session.c
++++ b/payload/src/cheats_session.c
+@@ -139,7 +139,7 @@ static int applied(cheats_session_t *s, cheats_entry_t *e, int reapply, uint64_t
+     }
+     if (!e->ever_applied) {
+         e->ever_applied = 1;
+-        if (!e->quiet) {
++        if (!e->quiet && !e->item.silent) {
+             if (s->announce == 0) s->announce_since = now;
+             s->announce++;
+             first = 1;
+@@ -311,10 +311,12 @@ int cheats_session_pass(cheats_session_t *s, int pid, const char *title, uint64_
+                 e->status = CHEATS_ST_CHANGED;
+                 copy_reason(e, "the game changed these bytes; left alone");
+                 log_line(s, e, e->reason);
+-                char msg[256];
+-                snprintf(msg, sizeof msg, "%s: the game changed it, so PS5Upload left it alone",
+-                         e->item.name[0] ? e->item.name : "Cheat");
+-                tell(s, msg, 1);
++                if (!e->item.silent) {
++                    char msg[256];
++                    snprintf(msg, sizeof msg, "%s: the game changed it, so PS5Upload left it alone",
++                             e->item.name[0] ? e->item.name : "Cheat");
++                    tell(s, msg, 1);
++                }
+             }
+         }
+         if (r < 0) {
+diff --git a/payload/tests/cheats_daily_selftest.c b/payload/tests/cheats_daily_selftest.c
+new file mode 100644
+index 00000000..9a0505d1
+--- /dev/null
++++ b/payload/tests/cheats_daily_selftest.c
+@@ -0,0 +1,51 @@
++/* Host-side tests for cheats_daily.h: the opt-in fields of a cheat file meant to run every day
++ * (a capture patch). */
++#include <stdio.h>
++#include <string.h>
++
++#include "../include/cheats_daily.h"
++
++static int failures = 0;
++
++#define CHECK(expr)                                                 \
++    do {                                                            \
++        if (!(expr)) {                                              \
++            fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #expr); \
++            failures++;                                             \
++        }                                                           \
++    } while (0)
++
++/* "_version_lock" is the file's own key; the same key inside a cheat does not count. */
++static void test_top_true(void) {
++    CHECK(cd_top_true("{\"_version_lock\": true, \"version\":\"01.002.001\",\"mods\":[]}", "_version_lock"));
++    CHECK(cd_top_true("{\"version\":\"01.002.001\",\"mods\":[],\"_version_lock\":true}", "_version_lock"));
++    CHECK(!cd_top_true("{\"_version_lock\": false,\"mods\":[]}", "_version_lock"));
++    CHECK(!cd_top_true("{\"mods\":[{\"name\":\"x\",\"_version_lock\":true}]}", "_version_lock"));
++    CHECK(!cd_top_true("{\"mods\":[]}", "_version_lock"));
++    CHECK(!cd_top_true(NULL, "_version_lock"));
++}
++
++/* Exact match against either reported version; unknown or a wildcard is a no. */
++static void test_version_lock(void) {
++    CHECK(cd_version_lock_ok("01.002.001", "01.002.001", ""));
++    CHECK(cd_version_lock_ok("01.02", "", "01.02"));
++    CHECK(!cd_version_lock_ok("01.002.001", "01.003.000", "01.03"));
++    CHECK(!cd_version_lock_ok("01.002.001", "", ""));      /* not read: refused */
++    CHECK(!cd_version_lock_ok("01.002.001", NULL, NULL));
++    CHECK(!cd_version_lock_ok("?", "01.002.001", ""));     /* the file named no version */
++    CHECK(!cd_version_lock_ok("", "01.002.001", ""));
++    CHECK(!cd_version_lock_ok("mask", "01.002.001", ""));  /* XML wildcards are not honoured */
++    CHECK(!cd_version_lock_ok("all", "01.002.001", ""));
++    CHECK(!cd_version_lock_ok("01.002.00", "01.002.001", "")); /* no prefix match */
++}
++
++int main(void) {
++    test_top_true();
++    test_version_lock();
++    if (failures) {
++        fprintf(stderr, "cheats_daily_selftest: %d failure(s)\n", failures);
++        return 1;
++    }
++    printf("cheats_daily_selftest: ok\n");
++    return 0;
++}
+diff --git a/payload/tests/cheats_session_selftest.c b/payload/tests/cheats_session_selftest.c
+index d15452a9..2491ab73 100644
+--- a/payload/tests/cheats_session_selftest.c
++++ b/payload/tests/cheats_session_selftest.c
+@@ -29,6 +29,7 @@ typedef struct {
+     int scan_partial; /* until loaded: its pattern is not in the readable part of the module */
+     int moved;        /* its module moved since it was applied: a re-apply must not write */
+     uint64_t ready_at; /* its code is not loaded before this time (0: by passes only) */
++    int silent;       /* "_silent" in its file */
+ } fake_cheat_t;
+ 
+ typedef struct {
+@@ -62,6 +63,7 @@ static int f_list(void *ctx, const char *title, cheats_item_t *items, int max, c
+         items[k].flat = i;
+         items[k].slot = i;
+         snprintf(items[k].name, sizeof items[k].name, "Cheat %d", i);
++        items[k].silent = f->c[i].silent;
+         k++;
+     }
+     snprintf(game, cap, "Shadow of War");
+@@ -767,7 +769,38 @@ static void test_sched_idle(void) {
+     CHECK(cheats_sched_next(&watched, &idle, 1, 4000, &w) == CHEATS_NEXT_FULL);
+ }
+ 
++/* "_silent" (a capture patch's parts): no "applied" notice and no "the game changed it" notice, so
++ * nothing covers the frames it sends; the other cheats are still counted, and a failure still says
++ * so. */
++static void test_silent_no_notices(void) {
++    setup(3);
++    F.c[0].silent = 1;
++    F.c[1].silent = 1;
++    pass();
++    CHECK(status(0) == CHEATS_ST_APPLIED && status(1) == CHEATS_ST_APPLIED && status(2) == CHEATS_ST_APPLIED);
++    CHECK(F.notes == 1 && strcmp(F.last_note, "1 cheat applied to Shadow of War") == 0);
++    /* the stub writes its own state: neither the original nor the cheat's bytes */
++    F.c[0].bytes = B_OTHER;
++    for (int i = 0; i < 4; i++) pass();
++    CHECK(status(0) == CHEATS_ST_CHANGED);
++    CHECK(F.notes == 1 && F.warn_notes == 0);
++    /* only silent cheats: no notice at all */
++    setup(2);
++    F.c[0].silent = F.c[1].silent = 1;
++    for (int i = 0; i < 3; i++) pass();
++    CHECK(status(0) == CHEATS_ST_APPLIED && status(1) == CHEATS_ST_APPLIED);
++    CHECK(F.notes == 0 && F.guard_calls == 2);
++    /* a silent cheat that cannot apply still says so */
++    setup(1);
++    F.c[0].silent = 1;
++    F.c[0].bytes = B_OTHER;
++    pass();
++    CHECK(status(0) == CHEATS_ST_FAILED && F.warn_notes == 1);
++    CHECK(strstr(F.last_note, "Cheat 0: couldn't apply") == F.last_note);
++}
++
+ int main(void) {
++    test_silent_no_notices();
+     test_fast_applies_at_start();
+     test_fast_nothing_on();
+     test_fast_held();
+-- 
+2.54.0 (Apple Git-157)
+

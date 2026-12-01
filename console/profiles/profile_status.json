@@ -1,0 +1,53 @@
+{
+ "standard-v2": {
+  "ran": "before",
+  "status": "An earlier build has been in use on a PS5 Pro since 28 Nov 2026. This tree's file sends the data picture before the game picture and carries the close-game fix; this file has not run on a console. Its 60 Hz code ran on 1 Dec 2026 with the `1080p60` file.",
+  "front": "An earlier console build, in use since 28 Nov 2026; this tree's file has not run, its code has (with `1080p60`)"
+ },
+ "1080p120-40fps": {
+  "ran": "this",
+  "status": "This console build ran in play on a PS5 Pro on 1 Dec 2026, with the public fps unlocker v1.21: a sitting of 15 minutes and a session of 4 hours 16 minutes. No error status, and the slow-frame watch never tripped. The PC program in those sessions was built earlier that day. The PC program built from this tree's patch then played this profile for 112 minutes: 248,969 game pictures, 99.3 % with full detail, none late, no data picture on screen; 0.57 % were refused as a torn base, in bursts of up to nine seconds whose cause is not known, and the PC used its own estimate for them.",
+  "front": "Yes: this tree's console build, played for more than four hours on a PS5 Pro on 1 Dec 2026"
+ },
+ "standard-v2-sdr": {
+  "ran": "trial",
+  "status": "One 4-minute trial on a PS5 Pro on 28 Nov 2026 with an earlier build. Not run with this build."
+ },
+ "1080p60": {
+  "ran": "this",
+  "status": "This console build ran in play on a PS5 Pro on 1 Dec 2026 for 4 minutes 50 seconds, with 120 Hz Output off and no fps unlocker: no error status, 30 data pictures a second. On the PC (1920x1080 at 59.94 Hz in P010, 2X) 8,699 of 8,702 game pictures were guided by the data, none was lost after the first second, none was stale and no data picture reached the screen. The person playing saw nothing wrong in play; closing the game was slow and ended with an error message, both times that day. The PC program was the build one comments-only commit before this tree's patch. After that run the close-game fix was added to the file. The file with the fix had one short check on 1 Dec 2026: a launch, about a minute of play with data on, and a close within a few seconds without a message. That check is its only run.",
+  "front": "Yes: about five minutes of play before the close-game fix was added to the file, and one short check with it (a launch, a minute of play, a clean close), on a PS5 Pro on 1 Dec 2026"
+ },
+ "1080p60-sdr": {
+  "ran": "never",
+  "status": "Simulated only; this file has not run on a console (the HDR file `1080p60` has)."
+ },
+ "2160p60": {
+  "ran": "never",
+  "status": "Simulated only. Capturing 4K at 60 Hz in 10 bits needs an internal capture card; we had none to test."
+ },
+ "2160p60-sdr": {
+  "ran": "never",
+  "status": "Simulated only. Capturing 4K at 60 Hz in 10 bits needs an internal capture card; we had none to test."
+ },
+ "standard-six-bit": {
+  "ran": "never",
+  "status": "Simulated only. The PC side has no reader for the 6-bit layout yet."
+ },
+ "standard-sdr-six-bit": {
+  "ran": "never",
+  "status": "Simulated only. The PC side has no reader for the 6-bit layout yet."
+ },
+ "1080p60-sdr-six-bit": {
+  "ran": "never",
+  "status": "Simulated only. The PC side has no reader for the 6-bit layout yet."
+ },
+ "2160p60-six-bit": {
+  "ran": "never",
+  "status": "Simulated only. The PC side has no reader for the 6-bit layout yet."
+ },
+ "2160p60-sdr-six-bit": {
+  "ran": "never",
+  "status": "Simulated only. The PC side has no reader for the 6-bit layout yet."
+ }
+}

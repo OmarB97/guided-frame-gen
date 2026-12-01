@@ -1,0 +1,537 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: quietsilicon <363630944+quietsilicon@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 00:00:00 +0000
+Subject: [PATCH 4/5] cheats: heartbeat cheats ("latch" and "hold"), dead-man
+ watchdog, POST /api/cheats/heartbeat
+
+---
+ payload/include/cheats.h              |   8 +
+ payload/include/cheats_daily.h        |  47 +++++
+ payload/src/cheats.c                  | 280 +++++++++++++++++++++++++-
+ payload/src/webui_api.c               |  27 +++
+ payload/tests/cheats_daily_selftest.c |  24 +++
+ 5 files changed, 381 insertions(+), 5 deletions(-)
+
+diff --git a/payload/include/cheats.h b/payload/include/cheats.h
+index 4797ab50..1e1102ce 100644
+--- a/payload/include/cheats.h
++++ b/payload/include/cheats.h
+@@ -44,6 +44,14 @@ int cheats_list_mods(const char *title_id, char *buf, size_t cap,
+ int cheats_toggle(const char *title_id, int mod_index, int turn_on,
+                   char *err, size_t err_cap);
+ 
++/* A heartbeat from the consumer of a "_heartbeat" cheat (cheats_daily.h) of the running game
++ * `title_id`: alive 1 keeps its hold cheats on and latches its latch cheats; alive 0 turns its hold
++ * cheats off now. gta / beat / seq / t are the consumer's own report, only logged. Writes
++ * {"ok":true,"state":"on|setting_up|waiting|not_allowed|off|no_game|refused","why":".."} into
++ * out. Returns 0. */
++int cheats_heartbeat(const char *title_id, int alive, int gta, int beat, uint64_t seq, uint64_t t,
++                     char *out, size_t out_cap);
++
+ /* Delete all cheat files for a title. Returns 0 on success. */
+ int cheats_delete(const char *title_id, char *err, size_t err_cap);
+ 
+diff --git a/payload/include/cheats_daily.h b/payload/include/cheats_daily.h
+index e7c6e5ec..ebc66e6a 100644
+--- a/payload/include/cheats_daily.h
++++ b/payload/include/cheats_daily.h
+@@ -12,10 +12,20 @@
+  *                           cheat bytes in the game before this one goes on, and this one must be off
+  *                           again before any of them goes off. A hook is never written without the
+  *                           code caves it jumps into; a start request never without its hook.
++ *   "_heartbeat": "latch" | "hold"   (a cheat's key) never written by the automatic apply: its saved
++ *                           switch is only the permission. It goes on while the patch's consumer
++ *                           sends a heartbeat (POST /api/cheats/heartbeat, cheats_heartbeat). "latch"
++ *                           (a setup request) goes on at the first beat of a game session, while its
++ *                           file's hold cheat is allowed, and stays. "hold" (a start request whose
++ *                           output must never reach a plain screen) is on only while the last beat
++ *                           is at most "_heartbeat_ms" old (default 3000, 1000-10000): it goes off
++ *                           when the beats stop, the consumer sends alive 0, its switch or the
++ *                           engine goes off, and at every helper start until a fresh beat.
+  *
+  * Header-only and free of console calls, like cheats_json.h, so tests/cheats_daily_selftest.c runs
+  * it on the host. */
+ #include <stddef.h>
++#include <stdint.h>
+ #include <string.h>
+ 
+ #include "cheats_json.h"
+@@ -83,4 +93,41 @@ static inline int cd_need_ok(int turning_on, int read_ok, int on, int n) {
+     return turning_on ? on == n : on == 0;
+ }
+ 
++enum { CD_BEAT_NONE = 0, CD_BEAT_LATCH = 1, CD_BEAT_HOLD = 2 };
++#define CD_BEAT_MS_DEFAULT 3000u
++#define CD_BEAT_MS_MIN     1000u
++#define CD_BEAT_MS_MAX     10000u
++
++/* "_heartbeat"'s value: CD_BEAT_*, or -1 for anything else (the cheat then never goes on). */
++static inline int cd_beat_mode(const char *s) {
++    if (!s || !s[0]) return CD_BEAT_NONE;
++    if (strcmp(s, "latch") == 0) return CD_BEAT_LATCH;
++    if (strcmp(s, "hold") == 0) return CD_BEAT_HOLD;
++    return -1;
++}
++
++/* "_heartbeat_ms" (absent or not positive: the default), kept within its bounds. */
++static inline unsigned cd_beat_window(long long ms) {
++    if (ms <= 0) return CD_BEAT_MS_DEFAULT;
++    if (ms < (long long)CD_BEAT_MS_MIN) return CD_BEAT_MS_MIN;
++    if (ms > (long long)CD_BEAT_MS_MAX) return CD_BEAT_MS_MAX;
++    return (unsigned)ms;
++}
++
++/* A beat at last_ms (0: none this game session) still counts at now_ms. */
++static inline int cd_beat_fresh(uint64_t now_ms, uint64_t last_ms, unsigned window_ms) {
++    return last_ms != 0 && now_ms >= last_ms && now_ms - last_ms <= window_ms;
++}
++
++/* A hold cheat is on only with all three: the engine on, its switch on, a fresh beat. */
++static inline int cd_hold_want(int engine, int allowed, int fresh) {
++    return engine && allowed && fresh;
++}
++
++/* A latch cheat goes on at a beat (alive), once per game session, with the engine on, its own
++ * switch on and its file's hold cheat allowed. */
++static inline int cd_latch_want(int engine, int allowed, int hold_allowed, int alive, int latched) {
++    return engine && allowed && hold_allowed && alive && !latched;
++}
++
+ #endif /* PS5UPLOAD_CHEATS_DAILY_H */
+diff --git a/payload/src/cheats.c b/payload/src/cheats.c
+index c2e7ff4e..4e5f84cf 100644
+--- a/payload/src/cheats.c
++++ b/payload/src/cheats.c
+@@ -29,6 +29,7 @@
+ #include "cheats_list.h"
+ #include "cheats_json.h"
+ #include "cheats_daily.h"
++#include "json_escape.h"
+ #include "cheats_jbuf.h"
+ #include "cheats_xml_attr.h"
+ #include "notif.h"
+@@ -675,6 +676,10 @@ typedef struct {
+     cheat_need_t dep[CHEAT_NEED_MAX];
+     mem_entry_t *need_mem;      /* heap (cheat_mod_clear frees it) */
+     int          need_count;
++    /* "_heartbeat" (cheats_daily.h): CD_BEAT_LATCH / CD_BEAT_HOLD, 0 none. Never applied by the
++     * watcher; cheats_heartbeat writes it, and the saved switch is only the permission. */
++    int          beat_mode;
++    unsigned     beat_ms;       /* "_heartbeat_ms", bounded */
+     int         incomplete;     /* the file had more than the parser could hold: never apply */
+     /* An XML game patch entry (format 4): its file and <Metadata> index. Its lines are read
+      * from the file when it is applied (there can be hundreds), not held in mem[]. */
+@@ -950,6 +955,16 @@ static int parse_json_file(const char *json, size_t json_len,
+                 snprintf(m->req[k].name, sizeof m->req[k].name, "%s", names[k]);
+             m->n_req = nr > 0 ? nr : 0;
+         }
++        {
++            char hb[16] = "";
++            if (cj_str(mod_buf, "_heartbeat", hb, sizeof hb) == 0) {
++                int bm = cd_beat_mode(hb);
++                if (bm < 0) m->need_bad = 1; /* a word it does not know: never goes on */
++                else m->beat_mode = bm;
++            }
++            int64_t hms = 0;
++            m->beat_ms = cd_beat_window(json_num(mod_buf, "_heartbeat_ms", &hms) == 0 ? (long long)hms : -1);
++        }
+ 
+         /* Parse memory array */
+         const char *mp = strstr(mod_buf, "\"memory\"");
+@@ -2697,8 +2712,9 @@ static int slots_load(const char *title) {
+             if (!pt) cheats_load_state(title, cf, flat);
+             for (int mi = 0; mi < cf->mod_count && g_nslots < CHEATS_SESSION_MAX_ITEMS; mi++) {
+                 cheat_mod_t *m = &cf->mods[mi];
+-                /* Patches are always on. A cheat's button is one press, never a saved switch. */
+-                if (!pt && (!m->enabled || strcmp(m->type, "button") == 0)) continue;
++                /* Patches are always on. A cheat's button is one press, never a saved switch. A
++                 * heartbeat cheat's switch is a permission: cheats_heartbeat writes it. */
++                if (!pt && (!m->enabled || strcmp(m->type, "button") == 0 || m->beat_mode)) continue;
+                 sess_slot_t *sl = &g_slots[g_nslots];
+                 sl->mod = (cheat_mod_t *)malloc(sizeof(cheat_mod_t));
+                 if (!sl->mod || cheat_mod_copy(sl->mod, m) != 0) {
+@@ -3397,6 +3413,249 @@ static void ensure_dir(const char *path) {
+     mkdir(path, 0777);
+ }
+ 
++/* ── Heartbeat cheats (cheats_daily.h "_heartbeat") ────────────────
++ *
++ * A capture patch whose output must never reach a plain screen is on only while its consumer (the
++ * viewer that drops the data pictures) says it is there: POST /api/cheats/heartbeat about once a
++ * second. The consumer can stop without a word (a crash, a reboot, a hung GPU), so the off is the
++ * helper's: a watchdog thread turns every hold cheat off once the last beat is older than its
++ * window, and at a helper start or a new game nothing is on until a fresh beat. Everything here is
++ * under g_apply_lock. */
++#define BEAT_HOLD_MAX 8
++#define BEAT_TICK_MS  250u
++
++static struct {
++    pid_t        pid;                 /* the game session the beats are for (0: none) */
++    char         title[MAX_TITLE_ID];
++    uint64_t     last_ms;             /* the last alive beat; 0: none this session */
++    int          latched;             /* a latch cheat went on this session (never again) */
++    int          n_hold;
++    cheat_mod_t *hold[BEAT_HOLD_MAX]; /* copies of the title's hold cheats, for the watchdog */
++    unsigned     window_ms;           /* the shortest of their windows */
++    uint64_t     sig;                 /* files_sig when they were copied */
++    uint64_t     seq, t;              /* the consumer's last report, for the log */
++    int          gta, beat;
++    unsigned     beats, offs;
++    const char  *last_state;          /* logged when it changes */
++} g_beat;
++
++/* Set once the watchdog thread runs. Without it nothing turns a hold cheat off when the beats
++ * stop, so no beat puts one on. */
++static atomic_int g_beat_watchdog;
++
++static void beat_free_hold_locked(void) {
++    for (int i = 0; i < g_beat.n_hold; i++) {
++        cheat_mod_clear(g_beat.hold[i]);
++        free(g_beat.hold[i]);
++        g_beat.hold[i] = NULL;
++    }
++    g_beat.n_hold = 0;
++}
++
++/* A new game session (or none): nothing latched, no beat yet. */
++static void beat_session_locked(pid_t pid, const char *title) {
++    beat_free_hold_locked();
++    memset(&g_beat, 0, sizeof g_beat);
++    g_beat.pid = pid;
++    snprintf(g_beat.title, sizeof g_beat.title, "%s", title ? title : "");
++    g_beat.window_ms = CD_BEAT_MS_DEFAULT;
++}
++
++/* Any location of `m` holds its cheat bytes now, or cannot be read (then it is turned off anyway:
++ * the off is checked and refused or written by apply_mod_locked). */
++static int mod_any_on_locked(pid_t pid, intptr_t base, const cheat_mod_t *m) {
++    cheat_loc_t *l = locs_for(m);
++    if (!l) return 1;
++    int n = resolve_mod_locs(pid, base, m, l, NULL, 0), on = 0; /* not resolvable: nothing to turn off */
++    for (int i = 0; i < n && !on; i++) {
++        if (game_mem_read(pid, l[i].addr, l[i].cur, (size_t)l[i].len) != 0) on = 1;
++        else if (memcmp(l[i].cur, l[i].on, (size_t)l[i].len) == 0) on = 1;
++    }
++    free(l);
++    return on;
++}
++
++static intptr_t beat_base(pid_t pid, intptr_t base, const cheat_mod_t *m) {
++    return m->module_name[0] ? resolve_module_base(pid, m->module_name) : base;
++}
++
++/* Turn `m` off if any of it is on; logs why. 0 when it is off now. */
++static int beat_off_locked(pid_t pid, intptr_t base, cheat_mod_t *m, const char *why) {
++    intptr_t mb = beat_base(pid, base, m);
++    if (mb <= 0 || !mod_any_on_locked(pid, mb, m)) return 0;
++    char err[192] = "";
++    int rc = apply_mod_locked(pid, mb, m, 0, NULL, 0, NULL, err, sizeof err);
++    fprintf(stderr, "[cheats] %s %s: %s off%s%s\n", g_beat.title, m->name, why, rc == 0 ? "" : " FAILED: ",
++            rc == 0 ? "" : err);
++    if (rc == 0) g_beat.offs++;
++    return rc;
++}
++
++/* Copy the title's hold cheats for the watchdog and, when `act`, do what a beat asks of each
++ * heartbeat cheat. The state word for the reply, `why` filled when there is one. */
++static const char *beat_pass_locked(pid_t pid, intptr_t base, const char *title, int act, int alive,
++                                    char *why, size_t why_cap) {
++    beat_free_hold_locked();
++    g_beat.window_ms = CD_BEAT_MS_DEFAULT;
++    g_beat.sig = files_sig(title);
++    found_file_t files[16];
++    int nf = find_cheat_files(title, files, 16, 0);
++    cheat_file_t *cf = cheat_file_new();
++    if (!cf) {
++        if (why) snprintf(why, why_cap, "out of memory");
++        return "refused";
++    }
++    int engine = atomic_load(&g_engine_enabled);
++    uint64_t now = mono_ms();
++    int any = 0, on = 0, latched_now = 0, not_allowed = 0, flat = 0, first_w = 1;
++    unsigned wmin = CD_BEAT_MS_MAX;
++    for (int fi = 0; fi < nf; fi++) {
++        if (load_cheat_file(files[fi].path, files[fi].format, cf) != 0) continue;
++        cheats_load_state(title, cf, flat);
++        int hold_allowed = 1, has_hold = 0;
++        for (int mi = 0; mi < cf->mod_count; mi++)
++            if (cf->mods[mi].beat_mode == CD_BEAT_HOLD) {
++                hold_allowed = has_hold ? (hold_allowed || cf->mods[mi].enabled) : cf->mods[mi].enabled;
++                has_hold = 1;
++            }
++        for (int mi = 0; mi < cf->mod_count; mi++) {
++            cheat_mod_t *m = &cf->mods[mi];
++            if (!m->beat_mode) continue;
++            any = 1;
++            if (m->beat_mode == CD_BEAT_HOLD) {
++                int watched = 0;
++                if (g_beat.n_hold < BEAT_HOLD_MAX) {
++                    cheat_mod_t *c = (cheat_mod_t *)malloc(sizeof *c);
++                    if (c && cheat_mod_copy(c, m) == 0) {
++                        g_beat.hold[g_beat.n_hold++] = c;
++                        watched = 1;
++                    } else {
++                        free(c);
++                    }
++                }
++                if (m->beat_ms < wmin) wmin = m->beat_ms;
++                if (!act) continue;
++                if (!m->enabled) not_allowed = 1;
++                /* One the watchdog cannot hold is never put on. */
++                int want = watched && cd_hold_want(engine, m->enabled,
++                                                   alive && cd_beat_fresh(now, g_beat.last_ms, m->beat_ms));
++                if (!want) {
++                    (void)beat_off_locked(pid, base, m, !alive ? "the consumer said goodbye"
++                                                        : !m->enabled ? "switched off"
++                                                        : !engine ? "cheat engine off" : "not watched");
++                    continue;
++                }
++            } else if (!act || !cd_latch_want(engine, m->enabled, hold_allowed, alive, g_beat.latched)) {
++                continue;
++            }
++            /* Going on: the version lock and "_requires" (apply_mod_locked) still decide. */
++            char err[192] = "";
++            intptr_t mb = beat_base(pid, base, m);
++            int rc = mb > 0 ? 0 : -1;
++            if (rc != 0) snprintf(err, sizeof err, "the game's code is not loaded yet");
++            if (rc == 0 && lock_refuses(pid, title, m, err, sizeof err) != 0) rc = -1;
++            if (rc == 0) rc = apply_mod_locked(pid, mb, m, 1, NULL, 0, NULL, err, sizeof err);
++            if (rc == 0 && m->beat_mode == CD_BEAT_HOLD) on = 1;
++            if (rc == 0 && m->beat_mode == CD_BEAT_LATCH) {
++                g_beat.latched = latched_now = 1;
++                fprintf(stderr, "[cheats] %s %s: on (first heartbeat of this game session)\n", title, m->name);
++            }
++            if (rc != 0 && why && first_w) {
++                snprintf(why, why_cap, "%s: %s", m->name, err);
++                first_w = 0;
++            }
++        }
++        flat += cf->mod_count;
++    }
++    cheat_file_free(cf);
++    if (g_beat.n_hold) g_beat.window_ms = wmin;
++    if (!any) {
++        if (why) snprintf(why, why_cap, "no heartbeat cheats for this game");
++        return "refused";
++    }
++    if (!engine) {
++        if (why) snprintf(why, why_cap, "the cheat engine is off");
++        return "refused";
++    }
++    if (on) return "on";
++    if (not_allowed) {
++        if (why) snprintf(why, why_cap, "switched off in PS5Upload");
++        return "not_allowed";
++    }
++    if (!alive) return "off";
++    if (latched_now) return "setting_up";
++    return "waiting";
++}
++
++int cheats_heartbeat(const char *title_id, int alive, int gta, int beat, uint64_t seq, uint64_t t,
++                     char *out, size_t out_cap) {
++    char rg[MAX_TITLE_ID] = "", why[256] = "", esc[600];
++    intptr_t base = 0;
++    const char *state;
++    pid_t pid = get_running_game_cached(rg, sizeof rg, &base);
++    pthread_mutex_lock(&g_apply_lock);
++    if (!title_id || pid <= 0 || strcasecmp(rg, title_id) != 0 || (kill(pid, 0) != 0 && errno == ESRCH)) {
++        state = "no_game";
++    } else {
++        if (g_beat.pid != pid || strcmp(g_beat.title, rg) != 0) beat_session_locked(pid, rg);
++        g_beat.last_ms = alive ? mono_ms() : 0;
++        g_beat.seq = seq;
++        g_beat.t = t;
++        g_beat.gta = gta;
++        g_beat.beat = beat;
++        g_beat.beats++;
++        if (!atomic_load(&g_beat_watchdog)) {
++            (void)beat_pass_locked(pid, base, rg, 1, 0, NULL, 0); /* everything off */
++            state = "refused";
++            snprintf(why, sizeof why, "the heartbeat watchdog is not running; nothing is put on");
++        } else {
++            state = beat_pass_locked(pid, base, rg, 1, alive, why, sizeof why);
++        }
++        if (state != g_beat.last_state) {
++            fprintf(stderr, "[cheats] %s heartbeat: %s%s%s (beat %u, seq %llu, gta %d)\n", rg, state,
++                    why[0] ? ": " : "", why, g_beat.beats, (unsigned long long)seq, gta);
++            g_beat.last_state = state;
++        }
++    }
++    pthread_mutex_unlock(&g_apply_lock);
++    json_escape_into(why, esc, sizeof esc);
++    snprintf(out, out_cap, "{\"ok\":true,\"state\":\"%s\",\"why\":\"%s\"}", state, esc);
++    return 0;
++}
++
++/* The watchdog: every BEAT_TICK_MS, a hold cheat with no fresh beat goes off. A new game (or a
++ * helper that just started under a running one) gets its hold cheats looked at right away. */
++static void beat_tick(void) {
++    char rg[MAX_TITLE_ID] = "";
++    intptr_t base = 0;
++    pid_t pid = get_running_game_cached(rg, sizeof rg, &base);
++    pthread_mutex_lock(&g_apply_lock);
++    if (pid <= 0 || (kill(pid, 0) != 0 && errno == ESRCH)) {
++        if (g_beat.pid) beat_session_locked(0, "");
++    } else {
++        if (g_beat.pid != pid || strcmp(g_beat.title, rg) != 0) {
++            beat_session_locked(pid, rg);
++            (void)beat_pass_locked(pid, base, rg, 0, 0, NULL, 0);
++        } else if (files_sig(rg) != g_beat.sig) {
++            (void)beat_pass_locked(pid, base, rg, 0, 0, NULL, 0);
++        }
++        if (g_beat.n_hold && !cd_beat_fresh(mono_ms(), g_beat.last_ms, g_beat.window_ms))
++            for (int i = 0; i < g_beat.n_hold; i++)
++                (void)beat_off_locked(pid, base, g_beat.hold[i],
++                                      g_beat.last_ms ? "no heartbeat" : "no heartbeat yet");
++    }
++    pthread_mutex_unlock(&g_apply_lock);
++}
++
++static void *beat_thread(void *arg) {
++    (void)arg;
++    for (;;) {
++        beat_tick();
++        usleep(BEAT_TICK_MS * 1000u);
++    }
++    return NULL;
++}
++
+ void cheats_init(void) {
+     ensure_dir(CHEATS_ROOT);
+     ensure_dir(CHEATS_JSON_DIR);
+@@ -3439,6 +3698,13 @@ void cheats_init(void) {
+         } else {
+             atomic_store(&g_watcher_running, 0);
+         }
++        /* The heartbeat watchdog: started once, with the watcher (same stack: it loads cheat
++         * files and reads the game's version). */
++        pthread_t bthr;
++        if (pthread_create(&bthr, &attr, beat_thread, NULL) != 0)
++            fprintf(stderr, "[cheats] could not start the heartbeat watchdog; heartbeat cheats stay off\n");
++        else
++            atomic_store(&g_beat_watchdog, 1);
+         pthread_attr_destroy(&attr);
+     }
+ }
+@@ -3828,10 +4094,14 @@ int cheats_toggle(const char *title_id, int mod_index, int turn_on,
+             rc = -1;
+         }
+     }
+-    if (rc == 0 && (turn_on || strcmp(mod->type, "button") == 0) && /* a button always writes on */
++    /* A heartbeat cheat switched on by hand: only the permission is saved; the next beat writes it
++     * (cheats_heartbeat). Off goes through as usual, and the next beat answers "not_allowed". */
++    int beat_on = mod->beat_mode && turn_on;
++    if (rc == 0 && !beat_on && (turn_on || strcmp(mod->type, "button") == 0) && /* a button always writes on */
+         lock_refuses(pid, title_id, mod, err, err_cap) != 0)
+         rc = -1;
+-    if (rc == 0) rc = apply_mod_locked(pid, mod_base, mod, turn_on, keep, n_keep, NULL, err, err_cap);
++    if (rc == 0 && !beat_on)
++        rc = apply_mod_locked(pid, mod_base, mod, turn_on, keep, n_keep, NULL, err, err_cap);
+     int save_failed = 0;
+     if (rc == 0 && strcmp(mod->type, "button") != 0) {
+         /* Update persisted state (only for checkbox type). Off is saved as an explicit false
+@@ -3854,7 +4124,7 @@ int cheats_toggle(const char *title_id, int mod_index, int turn_on,
+     pthread_mutex_unlock(&g_apply_lock);
+     /* Off/On by hand starts this cheat's status over (#627): on is applied now, off is not
+      * tracked; the watcher keeps it from here. */
+-    if (rc == 0 && strcmp(mod->type, "button") != 0)
++    if (rc == 0 && strcmp(mod->type, "button") != 0 && !mod->beat_mode) /* the watcher never has those */
+         sess_manual(pid, mod_key(files[target_fi].path, target_mi, 0), mod_index, turn_on);
+     free(keep);
+ 
+diff --git a/payload/src/webui_api.c b/payload/src/webui_api.c
+index fb3a3a34..cf1af3f6 100644
+--- a/payload/src/webui_api.c
++++ b/payload/src/webui_api.c
+@@ -45,6 +45,7 @@
+ #include "ps5_firmware.h"
+ #include "storage_cleanup.h"
+ #include "webui_cheats_store.h"
++#include "cheats.h"
+ #include "webui_codec.h"
+ #include "monocypher.h" /* crypto_wipe: a clear the compiler keeps */
+ #include "webui_files.h"
+@@ -2409,6 +2410,31 @@ static int need_title(int fd, const char *b, size_t n, char *out, size_t cap) {
+     return -1;
+ }
+ 
++/* POST /api/cheats/heartbeat {"title_id":"PPSA38500","alive":1|0|true|false,"gta":0|1,"beat":0|1,
++ * "seq":n,"t":ms} from the consumer of a heartbeat cheat (cheats_daily.h): about once a second while
++ * it runs, alive 0 when it closes. 200 {"ok":true,"state":..,"why":..} (cheats_heartbeat). */
++static void r_cheats_heartbeat(const char *b, size_t n, uint8_t *out, int fd) {
++    char title[32], reply[768];
++    uint64_t alive = 0, gta = 0, beat = 0, seq = 0, t = 0;
++    int ab = 0, r;
++    (void)out;
++    if (need_title(fd, b, n, title, sizeof title) != 0) return;
++    r = webui_json_bool(b, n, "alive", &ab);
++    if (r == 1) {
++        alive = (uint64_t)ab;
++    } else if (webui_json_u64(b, n, "alive", &alive) != 1 || alive > 1) {
++        send_bad(fd, "bad_alive");
++        return;
++    }
++    if (webui_json_u64(b, n, "gta", &gta) < 0 || webui_json_u64(b, n, "beat", &beat) < 0 ||
++        webui_json_u64(b, n, "seq", &seq) < 0 || webui_json_u64(b, n, "t", &t) < 0) {
++        send_bad(fd, "bad_field");
++        return;
++    }
++    (void)cheats_heartbeat(title, (int)alive, gta ? 1 : 0, beat ? 1 : 0, seq, t, reply, sizeof reply);
++    send_json(fd, 200, reply, strlen(reply));
++}
++
+ /* CHEATS_STATUS (empty request): {"engine":bool,"game":{"title_id":..}|null}. Cheap (the helper
+  * caches the running game): the page polls it. */
+ static void r_cheats_status(const char *b, size_t n, uint8_t *out, int fd) {
+@@ -3457,6 +3483,7 @@ static const struct {
+     { "/api/cheats/toggle", r_cheats_toggle },
+     { "/api/cheats/engine", r_cheats_engine },
+     { "/api/cheats/version", r_cheats_version },
++    { "/api/cheats/heartbeat", r_cheats_heartbeat },
+     { "/api/index/start", r_index_start },
+     { "/api/index/status", r_index_status },
+     { "/api/index/search", r_index_search },
+diff --git a/payload/tests/cheats_daily_selftest.c b/payload/tests/cheats_daily_selftest.c
+index 770b215a..6b2d863c 100644
+--- a/payload/tests/cheats_daily_selftest.c
++++ b/payload/tests/cheats_daily_selftest.c
+@@ -74,11 +74,35 @@ static void test_need_ok(void) {
+     CHECK(!cd_need_ok(0, 0, 0, 1));   /* could not read the hook: refused */
+ }
+ 
++/* "_heartbeat": the mode words, the window bounds, and when latch / hold go on. */
++static void test_heartbeat(void) {
++    CHECK(cd_beat_mode("latch") == CD_BEAT_LATCH && cd_beat_mode("hold") == CD_BEAT_HOLD);
++    CHECK(cd_beat_mode("") == CD_BEAT_NONE && cd_beat_mode(NULL) == CD_BEAT_NONE);
++    CHECK(cd_beat_mode("Hold") == -1 && cd_beat_mode("on") == -1); /* unknown: never goes on */
++    CHECK(cd_beat_window(-1) == 3000 && cd_beat_window(0) == 3000);
++    CHECK(cd_beat_window(500) == 1000 && cd_beat_window(60000) == 10000 && cd_beat_window(2500) == 2500);
++    /* freshness: none yet, inside, at the edge, past it, and a clock that went back */
++    CHECK(!cd_beat_fresh(10000, 0, 3000));
++    CHECK(cd_beat_fresh(10000, 9000, 3000) && cd_beat_fresh(12000, 9000, 3000));
++    CHECK(!cd_beat_fresh(12001, 9000, 3000));
++    CHECK(!cd_beat_fresh(8000, 9000, 3000));
++    /* hold needs all of engine, permission, fresh beat */
++    CHECK(cd_hold_want(1, 1, 1));
++    CHECK(!cd_hold_want(0, 1, 1) && !cd_hold_want(1, 0, 1) && !cd_hold_want(1, 1, 0));
++    /* latch: once per session, only at a beat, only while the hold cheat is allowed */
++    CHECK(cd_latch_want(1, 1, 1, 1, 0));
++    CHECK(!cd_latch_want(1, 1, 1, 1, 1));  /* already latched this session */
++    CHECK(!cd_latch_want(1, 1, 1, 0, 0));  /* alive 0 */
++    CHECK(!cd_latch_want(1, 1, 0, 1, 0));  /* the data was switched off: no setup either */
++    CHECK(!cd_latch_want(1, 0, 1, 1, 0) && !cd_latch_want(0, 1, 1, 1, 0));
++}
++
+ int main(void) {
+     test_top_true();
+     test_version_lock();
+     test_str_list();
+     test_need_ok();
++    test_heartbeat();
+     if (failures) {
+         fprintf(stderr, "cheats_daily_selftest: %d failure(s)\n", failures);
+         return 1;
+-- 
+2.54.0 (Apple Git-157)
+

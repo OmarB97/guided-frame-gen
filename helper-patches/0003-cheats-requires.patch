@@ -1,0 +1,376 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: quietsilicon <363630944+quietsilicon@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 00:00:00 +0000
+Subject: [PATCH 3/5] cheats: "_requires", order rules between cheats (never on
+ before what it needs, never off under a dependent)
+
+---
+ payload/include/cheats_daily.h        |  51 ++++++++
+ payload/src/cheats.c                  | 169 ++++++++++++++++++++++++++
+ payload/tests/cheats_daily_selftest.c |  37 ++++++
+ 3 files changed, 257 insertions(+)
+
+diff --git a/payload/include/cheats_daily.h b/payload/include/cheats_daily.h
+index 1a50085e..e7c6e5ec 100644
+--- a/payload/include/cheats_daily.h
++++ b/payload/include/cheats_daily.h
+@@ -8,6 +8,10 @@
+  *                           "version" field. A memory cheat has no pattern to find, so after a game
+  *                           update its writes would land in whatever the new build keeps at those
+  *                           addresses. Unknown installed version, or no "version": nothing applies.
++ *   "_requires": ["name", ...]   (a cheat's key) cheats of the same file that must read back their
++ *                           cheat bytes in the game before this one goes on, and this one must be off
++ *                           again before any of them goes off. A hook is never written without the
++ *                           code caves it jumps into; a start request never without its hook.
+  *
+  * Header-only and free of console calls, like cheats_json.h, so tests/cheats_daily_selftest.c runs
+  * it on the host. */
+@@ -32,4 +36,51 @@ static inline int cd_version_lock_ok(const char *want, const char *content, cons
+     return 0;
+ }
+ 
++/* The strings of `"key": ["a", "b"]` in a cheat's own object `obj`, decoded into out[i * cap]
++ * (cut to cap - 1). Returns the count (0: the key is absent or the list empty), or -1 when the key
++ * is there but its value is not a list of strings, or it has more than `max` of them: the caller
++ * then never applies the cheat. */
++static inline int cd_str_list(const char *obj, const char *key, char *out, size_t cap, int max) {
++    if (!obj || !key || !out || cap == 0 || max <= 0) return -1;
++    size_t klen = strlen(key);
++    const char *p = obj;
++    while ((p = strstr(p, key))) {
++        const char *q = p + klen;
++        if (p > obj && p[-1] == '"' && q[0] == '"') {
++            q++;
++            while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') q++;
++            if (*q == ':') break;
++        }
++        p += klen;
++    }
++    if (!p) return 0;
++    p = p + klen + 1;
++    while (*p && *p != ':') p++;
++    if (*p != ':') return -1;
++    p++;
++    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
++    if (*p != '[') return -1;
++    p++;
++    int n = 0;
++    for (;;) {
++        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == ',') p++;
++        if (*p == ']') return n;
++        if (*p != '"' || n >= max) return -1;
++        const char *end = cj_skip_string(p);
++        if (!end) return -1;
++        cj_decode(p + 1, out + (size_t)n * cap, cap);
++        if (!out[(size_t)n * cap]) return -1; /* an empty name names nothing */
++        n++;
++        p = end;
++    }
++}
++
++/* "_requires": may the write go ahead, given one needed (turning on) or needing (turning off)
++ * cheat whose n locations were read (read_ok) and of which `on` hold their cheat bytes? On needs
++ * every location in place; off needs none of them on. A read that failed is a no either way. */
++static inline int cd_need_ok(int turning_on, int read_ok, int on, int n) {
++    if (!read_ok || n <= 0) return 0;
++    return turning_on ? on == n : on == 0;
++}
++
+ #endif /* PS5UPLOAD_CHEATS_DAILY_H */
+diff --git a/payload/src/cheats.c b/payload/src/cheats.c
+index 2e0b6e35..c2e7ff4e 100644
+--- a/payload/src/cheats.c
++++ b/payload/src/cheats.c
+@@ -648,6 +648,14 @@ typedef struct {
+     int     section;
+ } mem_entry_t;
+ 
++/* "_requires" (cheats_daily.h): one cheat this one needs on, or one that needs this one. */
++#define CHEAT_NEED_MAX  4   /* names in one "_requires", and cheats that may require one cheat */
++#define CHEAT_NEED_NAME 64
++typedef struct {
++    char name[CHEAT_NEED_NAME];
++    int  first, count;      /* its locations in the owner's need_mem */
++} cheat_need_t;
++
+ typedef struct {
+     char        name[MAX_CHEAT_NAME];
+     char        hint[MAX_CHEAT_NAME];
+@@ -657,6 +665,16 @@ typedef struct {
+     int         silent;         /* "_silent": true in the cheat file: no console notification on toggle */
+     char        lock_ver[32];   /* "_version_lock" (the file's own key): the file's "version"; the cheat
+                                  * goes on only in that installed game version ("?" = none given) */
++    /* "_requires": the cheats this one needs reading back their cheat bytes before it goes on
++     * (req), and the cheats that need this one, which must hold none of theirs before it goes off
++     * (dep, filled from their lists). Their locations are copied in at load, so a copy of the
++     * cheat (the watcher's slots) checks them without its file. need_bad: a listed name that is
++     * not exactly one other cheat of the file in the same module, or too many: never goes on. */
++    int          n_req, n_dep, need_bad;
++    cheat_need_t req[CHEAT_NEED_MAX];
++    cheat_need_t dep[CHEAT_NEED_MAX];
++    mem_entry_t *need_mem;      /* heap (cheat_mod_clear frees it) */
++    int          need_count;
+     int         incomplete;     /* the file had more than the parser could hold: never apply */
+     /* An XML game patch entry (format 4): its file and <Metadata> index. Its lines are read
+      * from the file when it is applied (there can be hundreds), not held in mem[]. */
+@@ -703,6 +721,9 @@ static void cheat_mod_clear(cheat_mod_t *m) {
+     free(m->mem);
+     m->mem = NULL;
+     m->mem_count = m->mem_cap = 0;
++    free(m->need_mem);
++    m->need_mem = NULL;
++    m->need_count = 0;
+ }
+ 
+ /* A copy of `m` that owns its own locations. 0, or -1 out of memory. */
+@@ -710,6 +731,7 @@ static int cheat_mod_copy(cheat_mod_t *dst, const cheat_mod_t *m) {
+     memcpy(dst, m, sizeof(*dst));
+     dst->mem = NULL;
+     dst->mem_cap = 0;
++    dst->need_mem = NULL; /* never the original's, even when the copy fails half way */
+     if (m->mem_count > 0) {
+         dst->mem = (mem_entry_t *)malloc((size_t)m->mem_count * sizeof(mem_entry_t));
+         if (!dst->mem) {
+@@ -719,6 +741,16 @@ static int cheat_mod_copy(cheat_mod_t *dst, const cheat_mod_t *m) {
+         memcpy(dst->mem, m->mem, (size_t)m->mem_count * sizeof(mem_entry_t));
+         dst->mem_cap = m->mem_count;
+     }
++    if (m->need_count > 0) {
++        dst->need_mem = (mem_entry_t *)malloc((size_t)m->need_count * sizeof(mem_entry_t));
++        if (!dst->need_mem) {
++            free(dst->mem);
++            dst->mem = NULL;
++            dst->mem_count = dst->mem_cap = dst->need_count = 0;
++            return -1;
++        }
++        memcpy(dst->need_mem, m->need_mem, (size_t)m->need_count * sizeof(mem_entry_t));
++    }
+     return 0;
+ }
+ 
+@@ -791,6 +823,66 @@ static int mem_add_piece(void *ctx, const char *offset, const char *on, const ch
+     return 0;
+ }
+ 
++/* The one cheat of `cf` named exactly `name` (a "_requires" name: up to CHEAT_NEED_NAME - 1
++ * characters): its index, or -1 (none, or more than one). */
++static int mod_by_name(const cheat_file_t *cf, const char *name) {
++    int found = -1;
++    for (int i = 0; i < cf->mod_count; i++) {
++        if (strcmp(cf->mods[i].name, name) != 0) continue;
++        if (found >= 0) return -1;
++        found = i;
++    }
++    return found;
++}
++
++/* Copy `src`'s locations into `owner`'s need_mem as `nd`. 0, or -1 out of memory. */
++static int need_add(cheat_mod_t *owner, cheat_need_t *nd, const cheat_mod_t *src) {
++    mem_entry_t *grown = (mem_entry_t *)realloc(
++        owner->need_mem, (size_t)(owner->need_count + src->mem_count) * sizeof(mem_entry_t));
++    if (!grown) return -1;
++    owner->need_mem = grown;
++    memcpy(owner->need_mem + owner->need_count, src->mem, (size_t)src->mem_count * sizeof(mem_entry_t));
++    nd->first = owner->need_count;
++    nd->count = src->mem_count;
++    owner->need_count += src->mem_count;
++    return 0;
++}
++
++/* "_requires": each name must be exactly one other cheat of the file, in the same module, with
++ * locations of its own. Then the other way round: every cheat a cheat needs learns that it is
++ * needed, so it is never turned off under it. Anything that does not fit marks the cheat need_bad
++ * (it never goes on); nothing ever goes on unchecked. */
++static void needs_resolve(cheat_file_t *cf) {
++    for (int i = 0; i < cf->mod_count; i++) {
++        cheat_mod_t *m = &cf->mods[i];
++        for (int k = 0; k < m->n_req && !m->need_bad; k++) {
++            int j = mod_by_name(cf, m->req[k].name);
++            const cheat_mod_t *t = j >= 0 ? &cf->mods[j] : NULL;
++            if (!t || j == i || strcmp(t->module_name, m->module_name) != 0 || t->xml_path[0] ||
++                t->mem_count <= 0 || t->incomplete || need_add(m, &m->req[k], t) != 0)
++                m->need_bad = 1;
++        }
++    }
++    for (int i = 0; i < cf->mod_count; i++) {
++        cheat_mod_t *m = &cf->mods[i];
++        if (m->need_bad) continue; /* never goes on, so it never sits on top of another */
++        for (int k = 0; k < m->n_req; k++) {
++            cheat_mod_t *t = &cf->mods[mod_by_name(cf, m->req[k].name)];
++            if (t->n_dep >= CHEAT_NEED_MAX) {
++                t->need_bad = 1;
++                continue;
++            }
++            cheat_need_t *d = &t->dep[t->n_dep];
++            snprintf(d->name, sizeof d->name, "%s", m->name);
++            if (need_add(t, d, m) != 0) {
++                t->need_bad = 1;
++                continue;
++            }
++            t->n_dep++;
++        }
++    }
++}
++
+ static int parse_json_file(const char *json, size_t json_len,
+                            cheat_file_t *cf) {
+     (void)json_len;
+@@ -850,6 +942,14 @@ static int parse_json_file(const char *json, size_t json_len,
+             m->silent = bval;   /* e.g. a capture patch's RUN switch: a toast would cover the frames it sends */
+         }
+         snprintf(m->lock_ver, sizeof m->lock_ver, "%s", lock_ver);
++        {
++            char names[CHEAT_NEED_MAX][CHEAT_NEED_NAME];
++            int nr = cd_str_list(mod_buf, "_requires", &names[0][0], CHEAT_NEED_NAME, CHEAT_NEED_MAX);
++            if (nr < 0) m->need_bad = 1;
++            for (int k = 0; k < nr; k++)
++                snprintf(m->req[k].name, sizeof m->req[k].name, "%s", names[k]);
++            m->n_req = nr > 0 ? nr : 0;
++        }
+ 
+         /* Parse memory array */
+         const char *mp = strstr(mod_buf, "\"memory\"");
+@@ -920,6 +1020,7 @@ static int parse_json_file(const char *json, size_t json_len,
+     }
+ 
+     cf->mod_count = mod_idx;
++    needs_resolve(cf);
+     return mod_idx;
+ }
+ 
+@@ -2271,6 +2372,63 @@ static int xml_reapply_locked(pid_t pid, cheat_mod_t *mod, apply_hook_t *hk, cha
+     return rc;
+ }
+ 
++/* Every location holds `want` (CHEAT_LOC_ON / CHEAT_LOC_OFF): an apply that would write nothing. */
++static int locs_all(const cheat_loc_t *l, int n, int want) {
++    for (int i = 0; i < n; i++)
++        if (cheat_loc_state(&l[i]) != want) return 0;
++    return 1;
++}
++
++/* "_requires" before a write that changes something. Turning on: every cheat `mod` needs reads back
++ * all of its cheat bytes in the game now (waits otherwise: the watcher tries again). Turning off:
++ * no cheat that needs `mod` holds any of its cheat bytes, and each could be read. 0, or -1 with
++ * `err` naming the first that stops it. Under g_apply_lock. */
++static int needs_check(pid_t pid, intptr_t base, const cheat_mod_t *mod, int turning_on,
++                       apply_hook_t *hk, char *err, size_t err_cap) {
++    const cheat_need_t *list = turning_on ? mod->req : mod->dep;
++    int nl = turning_on ? mod->n_req : mod->n_dep;
++    cheat_mod_t *view = (cheat_mod_t *)calloc(1, sizeof *view);
++    if (!view) {
++        if (err) snprintf(err, err_cap, "out of memory");
++        return -1;
++    }
++    int rc = 0;
++    for (int k = 0; k < nl && rc == 0; k++) {
++        const cheat_need_t *nd = &list[k];
++        view->mem = mod->need_mem + nd->first;
++        view->mem_count = nd->count;
++        cheat_loc_t *l = locs_for(view);
++        if (!l) {
++            if (err) snprintf(err, err_cap, "out of memory");
++            rc = -1;
++            break;
++        }
++        char why[160] = "";
++        int n = resolve_mod_locs(pid, base, view, l, why, sizeof why);
++        int on = 0, read_ok = n > 0;
++        for (int i = 0; i < n && read_ok; i++) {
++            if (game_mem_read(pid, l[i].addr, l[i].cur, (size_t)l[i].len) != 0) read_ok = 0;
++            else if (memcmp(l[i].cur, l[i].on, (size_t)l[i].len) == 0) on++;
++        }
++        free(l);
++        int ok = cd_need_ok(turning_on, read_ok, on, n);
++        if (!ok && turning_on) {
++            if (err) snprintf(err, err_cap, "waiting for \"%s\" to be in place first; nothing was written",
++                              nd->name);
++            hook_wait(hk);
++            rc = -1;
++        } else if (!ok) {
++            if (err)
++                snprintf(err, err_cap, "\"%s\" %s; turn it off first; nothing was written", nd->name,
++                         read_ok ? "is still on" : "could not be read");
++            rc = -1;
++        }
++    }
++    view->mem = NULL; /* borrowed */
++    free(view);
++    return rc;
++}
++
+ /* Apply or remove one cheat, all of its locations or none of them (cheat_plan_apply does the
+  * checking, ordering and rollback). `keep` lists the locations of the title's other enabled
+  * cheats, so turning this one off leaves a code cave they share alone.
+@@ -2351,6 +2509,17 @@ static int apply_mod_locked(pid_t pid, intptr_t base, cheat_mod_t *mod, int turn
+         rc = -1;
+     }
+ 
++    if (rc == 0 && write_on && mod->need_bad) {
++        if (err) snprintf(err, err_cap, "its \"_requires\" list does not name other cheats of this "
++                          "file exactly; never applied");
++        rc = -1;
++    }
++    /* "_requires" (cheats_daily.h): only when something would change; a cheat already in place is
++     * left as it is. */
++    if (rc == 0 && (write_on ? mod->n_req : mod->n_dep) > 0 &&
++        !locs_all(locs, n, write_on ? CHEAT_LOC_ON : CHEAT_LOC_OFF))
++        rc = needs_check(pid, base, mod, write_on, hk, err, err_cap);
++
+     if (rc == 0) {
+         game_mem_ctx_t ctx = { .pid = pid };
+         cheat_mem_ops_t ops = { .ctx = &ctx, .write = game_mem_write, .alive = game_alive };
+diff --git a/payload/tests/cheats_daily_selftest.c b/payload/tests/cheats_daily_selftest.c
+index 9a0505d1..770b215a 100644
+--- a/payload/tests/cheats_daily_selftest.c
++++ b/payload/tests/cheats_daily_selftest.c
+@@ -39,9 +39,46 @@ static void test_version_lock(void) {
+     CHECK(!cd_version_lock_ok("01.002.00", "01.002.001", "")); /* no prefix match */
+ }
+ 
++/* "_requires": a list of names; a malformed one is -1 (the cheat then never applies). */
++static void test_str_list(void) {
++    char n[4][64];
++    memset(n, 0, sizeof n);
++    CHECK(cd_str_list("{\"name\":\"hook\",\"_requires\": [\"cave 1\", \"cave 2\",\"state\"],\"memory\":[]}",
++                      "_requires", &n[0][0], 64, 4) == 3);
++    CHECK(strcmp(n[0], "cave 1") == 0 && strcmp(n[1], "cave 2") == 0 && strcmp(n[2], "state") == 0);
++    CHECK(cd_str_list("{\"_requires\":[\"a \\\"q\\\" b\"]}", "_requires", &n[0][0], 64, 4) == 1);
++    CHECK(strcmp(n[0], "a \"q\" b") == 0);                                   /* escapes decode */
++    CHECK(cd_str_list("{\"name\":\"x\"}", "_requires", &n[0][0], 64, 4) == 0);     /* absent */
++    CHECK(cd_str_list("{\"_requires\":[]}", "_requires", &n[0][0], 64, 4) == 0);      /* empty */
++    CHECK(cd_str_list("{\"_requires\":\"cave\"}", "_requires", &n[0][0], 64, 4) == -1); /* not a list */
++    CHECK(cd_str_list("{\"_requires\":[1,2]}", "_requires", &n[0][0], 64, 4) == -1);
++    CHECK(cd_str_list("{\"_requires\":[\"\"]}", "_requires", &n[0][0], 64, 4) == -1);  /* empty name */
++    CHECK(cd_str_list("{\"_requires\":[\"a\",\"b\",\"c\"]}", "_requires", &n[0][0], 64, 2) == -1); /* too many */
++    CHECK(cd_str_list("{\"_requires\":[\"a\"", "_requires", &n[0][0], 64, 4) == -1);   /* never closes */
++    /* a name that only contains the key, or the key as a value, is not the key */
++    CHECK(cd_str_list("{\"name\":\"_requires\",\"x\":[\"a\"]}", "_requires", &n[0][0], 64, 4) == 0);
++    char small[2][4];
++    CHECK(cd_str_list("{\"_requires\":[\"abcdef\",\"g\"]}", "_requires", &small[0][0], 4, 2) == 2);
++    CHECK(strcmp(small[0], "abc") == 0 && strcmp(small[1], "g") == 0);          /* cut, never overrun */
++}
++
++/* The "_requires" rule: on needs all of the other cheat in place, off needs none of it on. */
++static void test_need_ok(void) {
++    CHECK(cd_need_ok(1, 1, 3, 3));
++    CHECK(!cd_need_ok(1, 1, 2, 3));   /* a cave half written: the hook waits */
++    CHECK(!cd_need_ok(1, 0, 3, 3));   /* not readable: waits */
++    CHECK(!cd_need_ok(1, 1, 0, 0));   /* nothing resolved */
++    CHECK(cd_need_ok(0, 1, 0, 1));    /* the hook is off: its cave may go */
++    CHECK(!cd_need_ok(0, 1, 1, 1));   /* the hook is on: refused */
++    CHECK(!cd_need_ok(0, 1, 1, 3));   /* any part on: refused */
++    CHECK(!cd_need_ok(0, 0, 0, 1));   /* could not read the hook: refused */
++}
++
+ int main(void) {
+     test_top_true();
+     test_version_lock();
++    test_str_list();
++    test_need_ok();
+     if (failures) {
+         fprintf(stderr, "cheats_daily_selftest: %d failure(s)\n", failures);
+         return 1;
+-- 
+2.54.0 (Apple Git-157)
+
