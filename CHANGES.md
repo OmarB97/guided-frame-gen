@@ -1,7 +1,52 @@
 # Changes
 
-Generated from this tree. One line per change: each hunk of a patch against an
-upstream project, and each new file of ours.
+Generated from this tree. First what each version changed, then one line per change: each hunk of a
+patch against an upstream project, and each new file of ours.
+
+## Versions
+
+- **1.0.1** (2 Dec 2026). The PC program only; the console files are the same as in 1.0. Played for 90 minutes
+  on 2 Dec 2026 and judged good by the person playing; no single change was checked on screen with a recording.
+  - Standing still is no longer taken for a paused game. With the camera at rest (the phone out, a wardrobe
+    menu), frame generation could get the game's data for one picture and its own estimate for the next, which
+    showed as flicker. Now only a picture with no motion at all counts as paused. Test:
+    `pc/tests/test_still_picture.cpp`.
+  - A detail picture shown twice keeps its pair. At a steady 40 fps the console sometimes shows the detail picture
+    for one more refresh; in the one case caught on the cable, the game picture after it then went out without
+    data. Such pictures came about every 8 or 17 seconds, a single flash each. Tests: new cases in
+    `pc/tests/test_forty_delivery.cpp` and the recorded trace `pc/tests/traces/detail-shown-twice.trace`. In
+    a 90-minute play of 1.0.1 there were none while the game held a full 40 pictures a second.
+  - Frame generation starts over where the game's data comes back. When the data returns after pictures without
+    it (leaving a menu or the map), both in-between pictures of that pair came out with the previous picture
+    shrunk toward one point. That pair now gets no in-between pictures and frame generation starts over from it;
+    the real picture is shown on time. Measured in a replay of a recording: exactly the pairs at such a return
+    change, nothing else. In a 90-minute play it started over 46 times.
+    This part of the program runs on the graphics card and has no test without it; the log line `[extguide-fz]`
+    counts these restarts as `returns=`.
+  - A paused game is told by its depth. When the depth repeats that of the picture before exactly and little of
+    the motion changed, the game's motion is not used for that picture. A pause menu opened while driving repeats
+    the last motion, and text got ghost copies; the paused 3D map carries other, changing content in part of its
+    motion, which is also what the bursts of pictures refused as a torn base were. Test:
+    `pc/tests/test_repeated_data.cpp`. Measured in a replay of a captured pause screen: still pixels that an
+    in-between picture got wrong, about 11,100 per picture before, 12 after; on real samples 35 of 35 paused
+    pictures caught and 0 of 257 live ones. The log line `[extguide]`
+    counts these pictures as `samedata=`.
+  - Subtitles are kept out of the in-between pictures (40 fps mode). A pixel in the subtitle band that stays the
+    same while the game says the scene under it moved is screen text; those pixels are taken out of the picture
+    frame generation works on and the real ones are put back, through Veyra's own subtitle protection. New
+    setting `textmask` in `extguide.ini` (on by default in the 40 fps mode). Measured in an offline replay of
+    four captured drives with subtitles: in-between pictures with 100 or more damaged text pixels 58 before, 0
+    after. Only the subtitle band. Test: `pc/tests/test_ui_mask.cpp`.
+  - The camera fit can no longer lock up. A fitted camera move that put the whole scene behind the camera counted
+    as a perfect fit and was kept as the start for the next picture, so the camera given to frame generation could
+    freeze for the rest of a session (seen once in a play log). Such a fit is now refused and the next picture is
+    fitted afresh. Test: a new case in `pc/tests/camera_test.cpp`.
+  - Wires, poles and fences against the sky stay whole. A sky sample within 2 pixels of an object now takes that
+    object's motion and depth, so the parts of a thin object that the game's samples miss are no longer left
+    behind. Only against the sky: a wire in front of another object can still break up. New setting `thin` in
+    `extguide.ini` (20 by default, 0 = off). Measured in an offline replay of captured drives. Test:
+    `pc/tests/test_thin_objects.cpp`.
+- **1.0** (1 Dec 2026). First release.
 
 ## Against PS5Upload v12.6.46 (`helper-patches/`)
 
@@ -86,64 +131,83 @@ upstream project, and each new file of ours.
 | 0001 |  | `include/veyra/ngx/DlssFgBackend.h` | 66,6 | 66,8 | 2 | 0 | `public:` |
 | 0001 |  | `include/veyra/ngx/DlssFgBackend.h` | 74,6 | 76,10 | 4 | 0 | `public:` |
 | 0001 |  | `include/veyra/ngx/DlssFgBackend.h` | 123,6 | 129,7 | 1 | 0 | `private:` |
-| 0001 |  | `include/veyra/pipeline/CaptureUploadFrame.h` | 1,4 | 1,6 | 2 | 0 |  |
-| 0001 |  | `include/veyra/pipeline/CaptureUploadFrame.h` | 70,6 | 72,23 | 17 | 0 | `struct CaptureUploadFrame {` |
-| 0001 |  | `include/veyra/pipeline/EnhanceGraph.h` | 1,4 | 1,5 | 1 | 0 |  |
-| 0001 |  | `include/veyra/pipeline/EnhanceGraph.h` | 606,6 | 607,20 | 14 | 0 | `struct EnhanceGraphDesc {` |
-| 0001 |  | `include/veyra/pipeline/EnhanceGraph.h` | 684,6 | 699,13 | 7 | 0 | `public:` |
-| 0001 |  | `include/veyra/pipeline/EnhanceGraph.h` | 951,6 | 973,10 | 4 | 0 | `public:` |
+| 0001 |  | `include/veyra/pipeline/CaptureUploadFrame.h` | 1,4 | 1,7 | 3 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/CaptureUploadFrame.h` | 70,6 | 73,24 | 18 | 0 | `struct CaptureUploadFrame {` |
+| 0001 |  | `include/veyra/pipeline/EnhanceGraph.h` | 1,4 | 1,6 | 2 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/EnhanceGraph.h` | 175,6 | 177,9 | 3 | 0 | `struct EnhanceGraphDesc {` |
+| 0001 |  | `include/veyra/pipeline/EnhanceGraph.h` | 606,6 | 611,20 | 14 | 0 | `struct EnhanceGraphDesc {` |
+| 0001 |  | `include/veyra/pipeline/EnhanceGraph.h` | 684,6 | 703,24 | 18 | 0 | `public:` |
+| 0001 |  | `include/veyra/pipeline/EnhanceGraph.h` | 951,6 | 988,23 | 17 | 0 | `public:` |
 | 0001 |  | `include/veyra/pipeline/ExtGuide40.h` | 0,0 | 1,115 | 115 | 0 |  |
 | 0001 |  | `include/veyra/pipeline/ExtGuide40Align.h` | 0,0 | 1,85 | 85 | 0 |  |
-| 0001 |  | `include/veyra/pipeline/ExtGuide40Delivery.h` | 0,0 | 1,152 | 152 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuide40Delivery.h` | 0,0 | 1,157 | 157 | 0 |  |
 | 0001 |  | `include/veyra/pipeline/ExtGuideCadence.h` | 0,0 | 1,41 | 41 | 0 |  |
-| 0001 |  | `include/veyra/pipeline/ExtGuideCamera.h` | 0,0 | 1,143 | 143 | 0 |  |
-| 0001 |  | `include/veyra/pipeline/ExtGuideDecider.h` | 0,0 | 1,384 | 384 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideCamera.h` | 0,0 | 1,149 | 149 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideDecider.h` | 0,0 | 1,433 | 433 | 0 |  |
 | 0001 |  | `include/veyra/pipeline/ExtGuideFreeze.h` | 0,0 | 1,57 | 57 | 0 |  |
 | 0001 |  | `include/veyra/pipeline/ExtGuideHeartbeat.h` | 0,0 | 1,95 | 95 | 0 |  |
 | 0001 |  | `include/veyra/pipeline/ExtGuideSecondSlot.h` | 0,0 | 1,493 | 493 | 0 |  |
 | 0001 |  | `include/veyra/pipeline/ExtGuideSecondSlotEncodeCore.h` | 0,0 | 1,321 | 321 | 0 |  |
 | 0001 |  | `include/veyra/pipeline/ExtGuideSecondSlotPacketCore.h` | 0,0 | 1,78 | 78 | 0 |  |
-| 0001 |  | `include/veyra/pipeline/ExtGuideSecondSlotUpload.h` | 0,0 | 1,82 | 82 | 0 |  |
-| 0001 |  | `include/veyra/pipeline/ExtGuideUpload.h` | 0,0 | 1,75 | 75 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideSecondSlotUpload.h` | 0,0 | 1,83 | 83 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideThin.h` | 0,0 | 1,171 | 171 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideUiMask.h` | 0,0 | 1,130 | 130 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideUiMaskUpload.h` | 0,0 | 1,53 | 53 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/ExtGuideUpload.h` | 0,0 | 1,76 | 76 | 0 |  |
 | 0001 |  | `include/veyra/pipeline/ExtGuideV2.h` | 0,0 | 1,233 | 233 | 0 |  |
+| 0001 |  | `include/veyra/pipeline/SubtitleHold.h` | 18,6 | 18,14 | 8 | 0 | `public:` |
+| 0001 |  | `include/veyra/pipeline/SubtitleHold.h` | 56,5 | 64,8 | 3 | 0 | `private:` |
+| 0001 |  | `include/veyra/pipeline/SubtitleHoldRule.h` | 28,9 | 28,11 | 5 | 3 |  |
 | 0001 |  | `shaders/ExtGuideSecondSlotDecode.hlsl` | 0,0 | 1,199 | 199 | 0 |  |
 | 0001 |  | `shaders/ExtGuideSecondSlotEncode.hlsl` | 0,0 | 1,63 | 63 | 0 |  |
 | 0001 |  | `shaders/ExtGuideSecondSlotEncode2.hlsl` | 0,0 | 1,66 | 66 | 0 |  |
-| 0001 |  | `shaders/ExtGuideSecondSlotFinalize.hlsl` | 0,0 | 1,13 | 13 | 0 |  |
+| 0001 |  | `shaders/ExtGuideSecondSlotFinalize.hlsl` | 0,0 | 1,148 | 148 | 0 |  |
 | 0001 |  | `shaders/ExtGuideSecondSlotPacket.hlsl` | 0,0 | 1,24 | 24 | 0 |  |
+| 0001 |  | `shaders/PushOverlay.hlsl` | 7,7 | 7,9 | 3 | 1 |  |
+| 0001 |  | `shaders/PushOverlay.hlsl` | 23,7 | 25,8 | 2 | 1 | `cbuffer Constants : register(b0) {` |
+| 0001 |  | `shaders/PushOverlay.hlsl` | 155,25 | 158,32 | 24 | 17 | `void main(uint3 id : SV_DispatchThreadID) {` |
 | 0001 |  | `src/engine/EngineController.cpp` | 42,6 | 42,9 | 3 | 0 |  |
-| 0001 |  | `src/engine/EngineController.cpp` | 1574,6 | 1577,19 | 13 | 0 | `void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s` |
-| 0001 |  | `src/engine/EngineController.cpp` | 3267,7 | 3283,100 | 94 | 1 | `void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s` |
-| 0001 |  | `src/engine/EngineController.cpp` | 3309,7 | 3418,7 | 1 | 1 | `void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s` |
-| 0001 |  | `src/engine/EngineController.cpp` | 3822,6 | 3931,7 | 1 | 0 | `void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s` |
+| 0001 |  | `src/engine/EngineController.cpp` | 1332,6 | 1335,12 | 6 | 0 | `void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s` |
+| 0001 |  | `src/engine/EngineController.cpp` | 1574,6 | 1583,18 | 12 | 0 | `void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s` |
+| 0001 |  | `src/engine/EngineController.cpp` | 3267,7 | 3288,106 | 100 | 1 | `void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s` |
+| 0001 |  | `src/engine/EngineController.cpp` | 3309,7 | 3429,7 | 1 | 1 | `void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s` |
+| 0001 |  | `src/engine/EngineController.cpp` | 3822,6 | 3942,9 | 3 | 0 | `void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s` |
 | 0001 |  | `src/ngx/DlssFgBackend.cpp` | 254,10 | 254,13 | 5 | 2 | `bool DlssFgBackend::create(ID3D12GraphicsCommandList* cmdList,NVSDK_NGX_Paramete` |
 | 0001 |  | `src/ngx/DlssFgBackend.cpp` | 358,6 | 361,12 | 6 | 0 | `bool DlssFgBackend::evaluate(ID3D12GraphicsCommandList* cmdList,` |
 | 0001 |  | `src/ngx/DlssFgBackend.cpp` | 400,6 | 409,22 | 16 | 0 | `bool DlssFgBackend::evaluate(ID3D12GraphicsCommandList* cmdList,` |
 | 0001 |  | `src/ngx/DlssFgBackend.cpp` | 409,12 | 434,14 | 5 | 3 | `bool DlssFgBackend::evaluate(ID3D12GraphicsCommandList* cmdList,` |
 | 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 770,6 | 770,11 | 5 | 0 | `bool EnhanceGraph::dispatchSlotPasses(ID3D12GraphicsCommandList* list,const std:` |
 | 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 804,8 | 809,20 | 13 | 1 | `bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc, const std::atomic<bo` |
-| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 2327,6 | 2344,7 | 1 | 0 | `bool EnhanceGraph::initNgxFeatures(const std::atomic<bool>* rdna3StartupCancel)` |
-| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 2357,6 | 2375,7 | 1 | 0 | `bool EnhanceGraph::initNgxFeatures(const std::atomic<bool>* rdna3StartupCancel)` |
-| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 4861,7 | 4880,10 | 4 | 1 | `bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame` |
-| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 5045,7 | 5067,8 | 2 | 1 | `bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame` |
-| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 5055,6 | 5078,23 | 17 | 0 | `bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 909,6 | 926,13 | 7 | 0 | `bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc, const std::atomic<bo` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 1061,9 | 1085,25 | 18 | 2 | `bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc, const std::atomic<bo` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 2327,6 | 2367,7 | 1 | 0 | `bool EnhanceGraph::initNgxFeatures(const std::atomic<bool>* rdna3StartupCancel)` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 2357,6 | 2398,7 | 1 | 0 | `bool EnhanceGraph::initNgxFeatures(const std::atomic<bool>* rdna3StartupCancel)` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 4842,7 | 4884,26 | 20 | 1 | `bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 4861,7 | 4922,19 | 13 | 1 | `bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 5045,7 | 5118,8 | 2 | 1 | `bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 5055,6 | 5129,23 | 17 | 0 | `bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 5268,7 | 5359,8 | 2 | 1 | `bool EnhanceGraph::applySettings(const engine::EnhancementSettings& s){` |
+| 0001 |  | `src/pipeline/EnhanceGraph.cpp` | 5696,6 | 5788,10 | 4 | 0 | `void EnhanceGraph::shutdown()` |
+| 0001 |  | `src/pipeline/SubtitleHold.cpp` | 27,8 | 27,17 | 11 | 2 | `constexpr D3D12_RESOURCE_STATES kWrite = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;` |
+| 0001 |  | `src/pipeline/SubtitleHold.cpp` | 72,10 | 81,12 | 3 | 1 | `void SubtitleHold::createViews(ID3D12Device* device, DescriptorStager& stager, I` |
+| 0001 |  | `src/pipeline/SubtitleHold.cpp` | 117,7 | 128,7 | 1 | 1 | `void SubtitleHold::constants(float* c, unsigned stage, bool reset) const {` |
 | 0001 |  | `src/source/CaptureCardSource.cpp` | 9,6 | 9,9 | 3 | 0 |  |
 | 0001 |  | `src/source/CaptureCardSource.cpp` | 501,7 | 504,85 | 79 | 1 | `static void commitCaptureSample(const CaptureMediaLayout& layout,const uint8_t*` |
 | 0001 |  | `src/source/CaptureCardSource.cpp` | 513,10 | 594,12 | 2 | 0 | `static bool writeCaptureFrame(const CaptureMediaLayout& layout,const uint8_t* da` |
-| 0001 |  | `src/source/CaptureCardSource.cpp` | 541,6 | 624,19 | 13 | 0 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
-| 0001 |  | `src/source/CaptureCardSource.cpp` | 703,7 | 799,7 | 1 | 1 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
-| 0001 |  | `src/source/CaptureCardSource.cpp` | 748,7 | 844,10 | 4 | 1 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
-| 0001 |  | `src/source/CaptureCardSource.cpp` | 757,7 | 856,7 | 1 | 1 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
-| 0001 |  | `src/source/CaptureCardSource.cpp` | 902,7 | 1001,7 | 1 | 1 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
-| 0001 |  | `src/source/CaptureCardSource.cpp` | 967,6 | 1066,64 | 58 | 0 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
-| 0001 |  | `src/source/CaptureCardSource.cpp` | 985,7 | 1142,7 | 1 | 1 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
-| 0001 |  | `src/source/CaptureCardSource.cpp` | 997,6 | 1154,7 | 1 | 0 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
-| 0001 |  | `src/source/CaptureCardSource.cpp` | 1021,6 | 1179,24 | 18 | 0 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
-| 0001 |  | `src/source/CaptureCardSource.cpp` | 2668,7 | 2844,7 | 1 | 1 | `void CaptureCardSource::closeGraph(bool stopped)noexcept{` |
-| 0001 |  | `src/source/CaptureCardSource.cpp` | 2677,7 | 2853,7 | 1 | 1 | `void CaptureCardSource::closeGraph(bool stopped)noexcept{` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 541,6 | 624,45 | 39 | 0 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 703,7 | 825,7 | 1 | 1 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 748,7 | 870,10 | 4 | 1 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 757,7 | 882,7 | 1 | 1 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 902,7 | 1027,7 | 1 | 1 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 967,6 | 1092,65 | 59 | 0 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 985,7 | 1169,7 | 1 | 1 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 997,6 | 1181,7 | 1 | 0 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 1021,6 | 1206,27 | 21 | 0 | `struct CaptureCardSource::Impl:ISampleGrabberCB {` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 2668,7 | 2874,7 | 1 | 1 | `void CaptureCardSource::closeGraph(bool stopped)noexcept{` |
+| 0001 |  | `src/source/CaptureCardSource.cpp` | 2677,7 | 2883,7 | 1 | 1 | `void CaptureCardSource::closeGraph(bool stopped)noexcept{` |
 | 0001 |  | `tools/extguide/main.cpp` | 0,0 | 1,278 | 278 | 0 |  |
 
-62 changes.
+81 changes.
 
 ## New files
 
@@ -151,13 +215,13 @@ Every published file that is not a patch against another project and not the lic
 
 | File | Lines | What it is |
 |---|---:|---|
-| `README.md` | 152 | Front page. |
+| `README.md` | 157 | Front page. |
 | `PENDING.md` | 22 | What is not done yet. |
 | `CHANGES.md` | generated | Generated from this tree. |
 | `CREDITS.md` | 73 | Who built what this builds on; licences. |
 | `docs/data-format.md` | 239 | Documentation. |
-| `docs/how-it-works.md` | 186 | Documentation. |
-| `docs/known-limits.md` | 160 | Documentation. |
+| `docs/how-it-works.md` | 200 | Documentation. |
+| `docs/known-limits.md` | 188 | Documentation. |
 | `docs/profiles.json` | 194 | Documentation. |
 | `docs/profiles.md` | 75 | Documentation. |
 | `docs/setup.md` | 232 | Documentation. |
@@ -205,14 +269,14 @@ Every published file that is not a patch against another project and not the lic
 | `console/cheat-file/README.md` | 43 | Builder for the PS5Upload cheat files. |
 | `console/cheat-file/build_cheat_file.py` | 279 | Builder for the PS5Upload cheat files. |
 | `helper-patches/README.md` | 25 | Changes to PS5Upload (GPL-3.0-or-later), as patches on v12.6.46. |
-| `pc/README.md` | 153 |  |
+| `pc/README.md` | 200 |  |
 | `pc/reference/include/veyra/pipeline/ExtGuideSecondSlot.h` | 493 | Reference codec for the data pictures. |
 | `pc/settings/40fps/extguide.ini` | 6 |  |
 | `pc/settings/60hz/extguide.ini` | 7 |  |
-| `pc/settings/README.md` | 25 |  |
+| `pc/settings/README.md` | 27 |  |
 | `pc/settings/extguide-heartbeat.cfg` | 4 |  |
-| `pc/tests/README.md` | 183 | Offline tests for the PC side. |
-| `pc/tests/camera_test.cpp` | 67 | Offline tests for the PC side. |
+| `pc/tests/README.md` | 215 | Offline tests for the PC side. |
+| `pc/tests/camera_test.cpp` | 78 | Offline tests for the PC side. |
 | `pc/tests/decider_test.cpp` | 77 | Offline tests for the PC side. |
 | `pc/tests/feat_dump.cpp` | 25 | Offline tests for the PC side. |
 | `pc/tests/freeze_test.cpp` | 60 | Offline tests for the PC side. |
@@ -225,19 +289,24 @@ Every published file that is not a patch against another project and not the lic
 | `pc/tests/mkscaled.py` | 41 | Offline tests for the PC side. |
 | `pc/tests/rec_test.cpp` | 23 | Offline tests for the PC side. |
 | `pc/tests/receiver_test_crt.h` | 12 | Offline tests for the PC side. |
-| `pc/tests/run_receiver_tests.py` | 164 | Offline tests for the PC side. |
+| `pc/tests/run_receiver_tests.py` | 247 | Offline tests for the PC side. |
 | `pc/tests/sizerule_test.cpp` | 54 | Offline tests for the PC side. |
 | `pc/tests/synth_static.py` | 38 | Offline tests for the PC side. |
 | `pc/tests/test_cadence.cpp` | 31 | Offline tests for the PC side. |
 | `pc/tests/test_forty.cpp` | 79 | Offline tests for the PC side. |
 | `pc/tests/test_forty_align.cpp` | 73 | Offline tests for the PC side. |
-| `pc/tests/test_forty_delivery.cpp` | 122 | Offline tests for the PC side. |
+| `pc/tests/test_forty_delivery.cpp` | 142 | Offline tests for the PC side. |
 | `pc/tests/test_forty_trace.cpp` | 115 | Offline tests for the PC side. |
 | `pc/tests/test_hidden_data.cpp` | 104 | Offline tests for the PC side. |
+| `pc/tests/test_repeated_data.cpp` | 108 | Offline tests for the PC side. |
 | `pc/tests/test_second_slot.cpp` | 65 | Offline tests for the PC side. |
 | `pc/tests/test_sixty_p010.cpp` | 130 | Offline tests for the PC side. |
 | `pc/tests/test_sixty_pairing.cpp` | 57 | Offline tests for the PC side. |
+| `pc/tests/test_still_picture.cpp` | 85 | Offline tests for the PC side. |
+| `pc/tests/test_thin_objects.cpp` | 314 | Offline tests for the PC side. |
+| `pc/tests/test_ui_mask.cpp` | 216 | Offline tests for the PC side. |
 | `pc/tests/test_zero_channels.cpp` | 11 | Offline tests for the PC side. |
+| `pc/tests/traces/detail-shown-twice.trace` | 156 | Offline tests for the PC side. |
 | `pc/tests/traces/oversize-camera.trace` | 244 | Offline tests for the PC side. |
 | `pc/tests/traces/oversize-driving.trace` | 244 | Offline tests for the PC side. |
 | `pc/tests/traces/physical-data-first.headers` | 96 | Offline tests for the PC side. |

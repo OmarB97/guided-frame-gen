@@ -143,7 +143,21 @@ generation. That change applies to every source, not only this game.
 A freeze timer in the log (`[extguide-fz]`) measures how long the screen goes without a new game picture while the
 picture is moving. It uses the pictures themselves, so it reads the same with the data on and off, and a game hitch
 can be told from something this project causes. When the game's next picture comes two or more refreshes late, frame
-generation makes no in-between pictures across that jump (they would smear); `fzskip=0` turns that off.
+generation makes no in-between pictures across that jump (they would smear); `fzskip=0` turns that off. From 1.0.1 the
+pair at which the game's data comes back after pictures without it is treated the same way, and frame generation starts
+over from it; the line counts those as `returns=`.
+
+Thin objects such as wires, poles and fences are thinner than the game's motion samples: up to a quarter of the
+samples along a wire one pixel wide miss it and carry the sky's motion instead, and frame generation leaves those
+pieces of the wire behind. From 1.0.1, a sky sample within 2 pixels of an object takes that object's motion and depth
+(`thin` in `extguide.ini`), so wires and lattices against the sky stay whole.
+
+Screen text, such as subtitles, does not move with the scene behind it. Frame generation still moves it with the
+scene and leaves torn copies of the letters in the in-between pictures. From 1.0.1, in the 40 fps mode, the PC looks for
+text in the subtitle band at the bottom centre: a pixel that stays the same while the game says the scene under it
+moved by a few pixels is text standing over the scene. Those pixels are taken out of the picture frame generation
+works on, and the real ones are put back on the in-between pictures, through Veyra's own subtitle protection. A pixel
+stays marked for 20 game pictures after it was last seen as text; a pause keeps the marks.
 
 The heartbeat that lets the console send data runs only while this program can actually read the data pictures (the
 capture format is the 10-bit one the reader knows). With any other capture format the console keeps the data off.

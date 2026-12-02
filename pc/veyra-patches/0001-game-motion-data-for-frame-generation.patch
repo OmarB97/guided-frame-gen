@@ -66,17 +66,18 @@ index aba674cdbbe0753e9a944d84d74c3dbe326a5379..568095377e1f68a3fa79f603be7dc73f
  
  } // namespace veyra::ngx
 diff --git a/include/veyra/pipeline/CaptureUploadFrame.h b/include/veyra/pipeline/CaptureUploadFrame.h
-index 87b87a6319b1a7f19bb1c115dc7ad9db0db4616c..ed4063ace9fff5a587ff6d0f48c9fbec8377c88c 100644
+index 87b87a6319b1a7f19bb1c115dc7ad9db0db4616c..0ae6366722881b0d3fa6e45330a39d19ed4ad9a5 100644
 --- a/include/veyra/pipeline/CaptureUploadFrame.h
 +++ b/include/veyra/pipeline/CaptureUploadFrame.h
-@@ -1,4 +1,6 @@
+@@ -1,4 +1,7 @@
  #pragma once
 +#include "veyra/pipeline/ExtGuide40.h"
++#include "veyra/pipeline/ExtGuideUiMask.h"
 +#include <memory>
  // Capture frames that live in a D3D12 upload buffer (latency work 2026-09-30).
  //
  // A native capture frame used to be copied twice before the GPU saw it: driver
-@@ -70,6 +72,23 @@ struct CaptureUploadFrame {
+@@ -70,6 +73,24 @@ struct CaptureUploadFrame {
      unsigned pictureMax8 = 0;
      uint64_t fallbacks = 0;
  
@@ -89,6 +90,7 @@ index 87b87a6319b1a7f19bb1c115dc7ad9db0db4616c..ed4063ace9fff5a587ff6d0f48c9fbec
 +    bool eg40Aligned=false; // owned picture held until its own following guide pair
 +    int64_t eg40Hold100ns=0;
 +    std::shared_ptr<const extguide::Guidance> eg40PictureGuidance;
++    std::shared_ptr<const extguide::UiMask> egUiMask;   // screen text found in this game picture (textmask; data-first order only)
 +    bool egV2 = false; uint8_t egV2Counter = 0; // a format v2 header was read on this sample; its frame counter
 +    uint8_t egV2Lead = 0; // A base header with lead 1 describes the following game picture.
 +    uint8_t egHeader = 0; // a readable data header (extguide::dataHeaderKind): 1 base or 60 Hz data, 2 detail. Such a sample never reaches the screen, data in use or not.
@@ -101,16 +103,27 @@ index 87b87a6319b1a7f19bb1c115dc7ad9db0db4616c..ed4063ace9fff5a587ff6d0f48c9fbec
      void gpuRead(ID3D12Fence* object, uint64_t value) { std::lock_guard lock(mutex_); fence_ = object; fenceValue_ = value; }
      bool gpuBusy() { std::lock_guard lock(mutex_); return fence_ && fence_->GetCompletedValue() < fenceValue_; }
 diff --git a/include/veyra/pipeline/EnhanceGraph.h b/include/veyra/pipeline/EnhanceGraph.h
-index 17a30f422d882f523aa6fb322b11c9044a49ef02..665018ecae98ffe1cf3a9dcf9bc07e85346fc032 100644
+index 17a30f422d882f523aa6fb322b11c9044a49ef02..3f697e48e084a285f4d0856a01067b3a8cda6d24 100644
 --- a/include/veyra/pipeline/EnhanceGraph.h
 +++ b/include/veyra/pipeline/EnhanceGraph.h
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,6 @@
  #pragma once
 +#include "veyra/pipeline/ExtGuideUpload.h"
++#include "veyra/pipeline/ExtGuideUiMaskUpload.h"
  #include "veyra/engine/EffectChain.h"
  #include <atomic>
  #include <optional>
-@@ -606,6 +607,20 @@ struct EnhanceGraphDesc {
+@@ -175,6 +177,9 @@ struct EnhanceGraphDesc {
+     bool hudLock=false; // Live HUD Lock (HudLock.h, from PushFPS), optionally restore original pixels on every output
+     engine::HudProtectMode hudProtect=engine::HudProtectMode::Off;
+     bool subtitleHold=false;
++    // ext-guide: screen text found with the game's motion (egSetUiMask) as the subtitle protection's external mask:
++    // 0 not used, 1 added to the pass's own bars, 2 the mask alone (SubtitleHold::setExternalMask). Needs subtitleHold.
++    unsigned subtitleExternalMask=0;
+     bool dynamicHud=false;
+     bool hudAllEffects=false;
+     bool restoresHud() const {
+@@ -606,6 +611,20 @@ struct EnhanceGraphDesc {
      ID3D12Resource* srMotionProbe = nullptr;
      // Same borrowed diagnostic contract as srMotionProbe, for FG only.
      ID3D12Resource* fgMotionProbe = nullptr;
@@ -131,7 +144,7 @@ index 17a30f422d882f523aa6fb322b11c9044a49ef02..665018ecae98ffe1cf3a9dcf9bc07e85
      // Optional preview-only, bounded actual-size pool on this same snippet
      // session. Admission stays at the normal-load configurations measured.
      std::optional<uint32_t> nrAutoPoolLayer;
-@@ -684,6 +699,13 @@ public:
+@@ -684,6 +703,24 @@ public:
      // an independent command ring only. Must not re-enter process, reset,
      // timing collection, or structural/settings mutation. Resolving an old
      // lease's status and recording its consumer fence are allowed. Never retained.
@@ -141,18 +154,42 @@ index 17a30f422d882f523aa6fb322b11c9044a49ef02..665018ecae98ffe1cf3a9dcf9bc07e85
 +    void fgSetCamera(const float* cam36) { fgCamOn_ = cam36 != nullptr; if (cam36) std::copy(cam36, cam36 + 36, fgCam_); }
 +    // afterFreeze: the game's picture for this process() call came after a freeze; no in-between pictures across that jump.
 +    void egSetGuidance(std::shared_ptr<const extguide::Guidance> g, bool zeroMotion, bool flowFixAll = true, bool staticData = false, bool afterFreeze = false) { egPending_ = std::move(g); egZero_ = zeroMotion; egFlowFixAll_ = flowFixAll; egStatic_ = staticData; egAfterFreeze_ = afterFreeze; }
++    // ext-guide: the screen-text mask (ExtGuideUiMask.h) of the picture of the NEXT process() call, used once (nullptr = none:
++    // zeros). Only with desc subtitleExternalMask; the mask must cover egUiMaskBox().
++    void egSetUiMask(std::shared_ptr<const extguide::UiMask> m) { egUiMask_ = std::move(m); }
++    // ext-guide: the box of the SOURCE picture the external mask covers: the subtitle protection's zone in source pixels
++    // (the work picture is the source scaled to the work size), the size of its texture. The finder is configured with
++    // exactly this box. false = no external mask in use.
++    bool egUiMaskBox(uint32_t& x, uint32_t& y, uint32_t& w, uint32_t& h) const {
++        if (!subtitleHold_ || !egUiMaskUpload_.texture()) return false;
++        x = egUiMaskBox_[0]; y = egUiMaskBox_[1]; w = egUiMaskBox_[2]; h = egUiMaskBox_[3]; return true;
++    }
 +    uint64_t egFreezeResets() const { return egFreezeResets_; }
++    uint64_t egReturnResets() const { return egReturnResets_; }
      bool process(const AVFrame* frame, double ptsMs, bool reset, FrameOutputs& out, uint64_t sourceFrameId = 0, const ColorDescription* color = nullptr, const HardwareSurfaceInput* hardwareSurface = nullptr, bool retainReferences = true, const FgAdmission& admitFg = {}, unsigned previewMultiplier = 0, bool pausedResidualRefresh = false, const std::function<void()>& previewCheckpoint = {}, const AVFrame* doviEl = nullptr, const DoviP7Constants* doviP7 = nullptr);
      bool nextFrameSlotAvailable()const {
          const unsigned slot=unsigned(realFrameIndex_%2);
-@@ -951,6 +973,10 @@ public:
+@@ -951,6 +988,23 @@ public:
      engine::FailedBackend failedBackend() const { return failedBackend_; }
  
  private:
 +    // ext-guide: live GTA VI guidance (see egSetGuidance).
 +    extguide::GuidanceUpload egUpload_; std::shared_ptr<const extguide::Guidance> egPending_; bool egZero_ = false, egReady_ = false, egFlowFixAll_ = true, egStatic_ = false; uint64_t egFramesGuided_ = 0;
++    // ext-guide: the screen-text mask for the subtitle protection (see egSetUiMask, egUiMaskBox).
++    extguide::UiMaskUpload egUiMaskUpload_; std::shared_ptr<const extguide::UiMask> egUiMask_; uint32_t egUiMaskBox_[4]{};
++    // ext-guide (textmask): the box as the capture thread reads it (extguide::uiMaskBoxFlag; 0 = none); whether textmask
++    // set this graph up (initialize); whether the subtitle protection is on only because of it (the user's own setting is off).
++    uint64_t egUiMaskBoxPacked_ = 0; bool egTextMask_ = false, subtitleHoldForced_ = false;
++    // The source size the box was made for, as extguide::uiMaskSourceFlag carries it (0 = no box).
++    uint32_t uiMaskSourcePacked() const { return egUiMaskBoxPacked_ ? (srcW_ | (srcH_ << 16)) : 0u; }
++    // Tells the capture thread this graph's box: the source size it was made for first, then the box.
++    void publishUiMaskBox() const {
++        extguide::uiMaskSourceFlag().store(uiMaskSourcePacked(), std::memory_order_relaxed);
++        extguide::uiMaskBoxFlag().store(egUiMaskBoxPacked_, std::memory_order_release);
++    }
 +    float fgCam_[36]{}; bool fgCamOn_ = false;
 +    bool egAfterFreeze_ = false; uint64_t egFreezeResets_ = 0;
++    bool egPrevGuided_ = false; uint64_t egReturnResets_ = 0;   // the pair before got the game's data; pairs restarted at a return to it
      bool nrPreparing_=false;
      bool pendingNrEnabled_=false;
      engine::FailedBackend failedBackend_=engine::FailedBackend::None;
@@ -370,10 +407,10 @@ index 0000000000000000000000000000000000000000..cbcaf7954d9fff06bc510e5ccd933380
 +}
 diff --git a/include/veyra/pipeline/ExtGuide40Delivery.h b/include/veyra/pipeline/ExtGuide40Delivery.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..10dada60d15989f595eed7a105ddfebb17b87c2e
+index 0000000000000000000000000000000000000000..34eda7b0cf467123dbb284d294a550597f5053b7
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuide40Delivery.h
-@@ -0,0 +1,152 @@
+@@ -0,0 +1,157 @@
 +#pragma once
 +#include "veyra/pipeline/ExtGuide40.h"
 +namespace veyra::extguide {
@@ -488,6 +525,11 @@ index 0000000000000000000000000000000000000000..10dada60d15989f595eed7a105ddfebb
 +                    std::shared_ptr<const Guidance> base,std::shared_ptr<const Guidance> detail,DetailResult result){
 +        if(part==1){base_=std::move(base);counter_=counter;pairBase_=true;pairReady_=false;pairSlot_=slot;passed_=false;return out;}
 +        if(part==2){
++            // The console keeps the detail picture up for one more refresh when the game's own picture comes a
++            // refresh late (about every 8 s at a steady 40 fps). The reader calls a sample a repeat only when it
++            // is the same packet, byte for byte, on the very next sample. The pair keeps the verdict of its first
++            // showing and waits for the picture after this sample. A pair that carried no detail keeps its reason.
++            if(pairReady_&&slot==pairSlot_+1&&counter==ready_.counter&&(result==DetailResult::Repeat||!ready_.detail)){pairSlot_=slot;return out;}
 +            ready_={};ready_.counter=counter;
 +            if(!pairBase_)ready_.why=Fallback::NoBase;
 +            else if(counter!=counter_)ready_.why=Fallback::Counter;
@@ -575,10 +617,10 @@ index 0000000000000000000000000000000000000000..519d6acfc79a49fc00dce1391e8275d1
 +}
 diff --git a/include/veyra/pipeline/ExtGuideCamera.h b/include/veyra/pipeline/ExtGuideCamera.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..66b843806418132b0bf98340eda0ac39c7abb49d
+index 0000000000000000000000000000000000000000..51aeb02940af4b03adb7d87328be5c65713c1f63
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideCamera.h
-@@ -0,0 +1,143 @@
+@@ -0,0 +1,149 @@
 +#pragma once
 +// ext-guide: the camera's move between two game pictures, worked out from the data picture itself.
 +//
@@ -614,6 +656,10 @@ index 0000000000000000000000000000000000000000..66b843806418132b0bf98340eda0ac39
 +public:
 +    static constexpr double kNear=0.1,kFar=1000.0;
 +    static constexpr double kMaxResidual=3.0,kMinInliers=0.35;   // the quality gate
++    // A camera move that puts a sample behind the camera explains nothing about it: such a sample counts as this far off,
++    // and a fit with more than this share of them is refused. (Counted as "explained exactly", a fit that threw the whole
++    // scene behind the camera looked perfect, was kept as the next picture's starting point, and never let go again.)
++    static constexpr double kBehindPx=1000.0,kMaxBehind=0.10;
 +    static constexpr double kMinFov=20.0,kMaxFov=120.0;
 +    // mv: w*h words, low 16 bits = x, high 16 bits = y (16-bit floats), pixels of inW x inH, current -> previous picture.
 +    // depth: w*h, reversed (far = 0). One call per data picture, in order.
@@ -629,7 +675,7 @@ index 0000000000000000000000000000000000000000..66b843806418132b0bf98340eda0ac39
 +            double q[6];std::copy(p,p+6,q);const Result a=fit(q,alt,asp,inW,inH);
 +            if(a.median<r.median*0.97){fov_=alt;r=a;std::copy(q,q+6,p);}else dir_=-dir_;
 +        }
-+        const bool good=std::isfinite(r.median)&&r.median<=kMaxResidual&&r.inliers>=kMinInliers;
++        const bool good=std::isfinite(r.median)&&r.median<=kMaxResidual&&r.inliers>=kMinInliers&&r.behind<=kMaxBehind;
 +        if(good)std::copy(p,p+6,p_);else std::fill(p_,p_+6,0.0);     // a poor fit is no starting point for the next picture
 +        out.residualPx=float(r.median);out.inlierShare=float(r.inliers);out.turnDeg=float(r.turnDeg);out.fovDeg=float(fov_);
 +        if(!good)return out;
@@ -637,9 +683,11 @@ index 0000000000000000000000000000000000000000..66b843806418132b0bf98340eda0ac39
 +    }
 +    double fovDeg()const{return fov_;}
 +    void reset(double fovDeg=50.0){fov_=fovDeg;std::fill(p_,p_+6,0.0);dir_=-1;calls_=0;}
++    // For tests: the camera move the next picture's fit starts from (rotation vector, then shift).
++    void startFrom(const double* p){std::copy(p,p+6,p_);}
 +private:
 +    struct Sample{double nx,ny,x,y,mx,my,z;};
-+    struct Result{double median=1e9,inliers=0,turnDeg=0;};
++    struct Result{double median=1e9,inliers=0,turnDeg=0,behind=0;};   // behind: share of the samples the move puts behind the camera
 +    static float half(uint16_t v){
 +        const uint32_t s=(v>>15)&1u,e=(v>>10)&31u,m=v&1023u;uint32_t bits;
 +        if(e==0){if(m==0)bits=s<<31;else{uint32_t mm=m;int ee=-1;do{++ee;mm<<=1;}while(!(mm&1024u));bits=(s<<31)|uint32_t((127-15-ee)<<23)|((mm&1023u)<<13);}}
@@ -672,7 +720,7 @@ index 0000000000000000000000000000000000000000..66b843806418132b0bf98340eda0ac39
 +        for(size_t i=0;i<n;++i){const Sample& s=s_[i];
 +            const double X=s.nx*s.z*asp*t,Y=s.ny*s.z*t,Z=s.z;
 +            const double Xp=X*V[0][0]+Y*V[1][0]+Z*V[2][0]+V[3][0],Yp=X*V[0][1]+Y*V[1][1]+Z*V[2][1]+V[3][1],Zp=X*V[0][2]+Y*V[1][2]+Z*V[2][2]+V[3][2];
-+            if(!(Zp>1e-9)){r[i]=0;r[n+i]=0;continue;}
++            if(!(Zp>1e-9)){r[i]=kBehindPx;r[n+i]=kBehindPx;continue;}
 +            const double px=(Xp/(Zp*asp*t)+1.0)*0.5*inW-0.5,py=(1.0-Yp/(Zp*t))*0.5*inH-0.5;
 +            r[i]=px-s.x-s.mx;r[n+i]=py-s.y-s.my;}
 +    }
@@ -695,7 +743,7 @@ index 0000000000000000000000000000000000000000..66b843806418132b0bf98340eda0ac39
 +        }
 +        residuals(p,t,asp,inW,inH,r0_);for(size_t i=0;i<n;++i)e_[i]=std::hypot(r0_[i],r0_[n+i]);
 +        Result res;std::vector<double> e(e_);std::nth_element(e.begin(),e.begin()+e.size()/2,e.end());res.median=e[e.size()/2];
-+        size_t in=0;for(double v:e_)in+=v<=2.0;res.inliers=double(in)/double(n);
++        size_t in=0,behind=0;for(double v:e_){in+=v<=2.0;behind+=v>=kBehindPx;}res.inliers=double(in)/double(n);res.behind=double(behind)/double(n);
 +        res.turnDeg=std::sqrt(p[0]*p[0]+p[1]*p[1]+p[2]*p[2])*180.0/3.14159265358979323846;return res;
 +    }
 +    static bool solve6(double A[6][7],double x[6]){
@@ -724,10 +772,10 @@ index 0000000000000000000000000000000000000000..66b843806418132b0bf98340eda0ac39
 +}
 diff --git a/include/veyra/pipeline/ExtGuideDecider.h b/include/veyra/pipeline/ExtGuideDecider.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..f3ce00f37c36abdb94efdce404ff3cddb9439fd0
+index 0000000000000000000000000000000000000000..a96ca305f95447eeb5b279b16dc28476e95296a2
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideDecider.h
-@@ -0,0 +1,384 @@
+@@ -0,0 +1,433 @@
 +#pragma once
 +// ext-guide: GTA VI's own motion + depth arrive on the capture card as "data pictures" in the spare refresh of
 +// the 30 fps game (2560x1440 59.94 P010; quadrant wire format v0). This header is self-contained and has no engine dependencies:
@@ -767,12 +815,26 @@ index 0000000000000000000000000000000000000000..f3ce00f37c36abdb94efdce404ff3cdd
 +//            0 = the made-up camera that never moves, as before
 +//  dump=N    when N changes to > 0: the next N captured 2560x1440 P010 samples (pictures AND data) are written raw to
 +//            <exe dir>\\extguide-dump\\<sequence>.raw (Y then UV, 5120-byte rows) by a background writer (offline checks)
++//  textmask=-1  screen text found with the game's motion (ExtGuideUiMask.h) is given to the app's subtitle protection,
++//            which is switched on for it while a capture card is shown with frame generation: -1 = in the 40 fps mode
++//            (refreshes=3), 0 = never, 1 = always; never with enable=0. Switched on only for this, the protection acts
++//            only on pictures that were handed a mask. A change while the app runs starts or stops the finder at once; the
++//            subtitle protection follows the next time the app sets up its picture processing (EnhanceGraph::initialize).
++//  thin=20   thin, fast objects keep their motion and depth in the data given to frame generation (the rule and its
++//            bits: shaders/ExtGuideSecondSlotFinalize.hlsl, CPU copy ExtGuideThin.h): 0 = off, 1 = gap closing,
++//            + 2, 4, 6 or 8 = sky beside an object takes its motion within 1, 2, 4 pixels or by speed, + 16 = and its
++//            depth; 0 to 31. Acts on data pictures that came with the detail. A change is picked up within a second.
++//            20 (sky within 2 pixels of an object takes its motion and depth) is what the replay proof of 2 Dec 2026 chose:
++//            wires, poles and lattice against the sky stay whole; gap closing (1) bent fence posts in front of scenery.
 +struct Settings {bool enable=true,zero=false,selfcheck=true;int offset=2,dump=0,flowfix=1,camfit=1,fzskip=1,refreshes=0,lag=-1;   // lag: which data a game picture uses with two data pictures per game picture (ExtGuide40Align.h): auto (-1) = the data that fits the picture, 0/1/2 = the data sent with it / one / two pictures earlier
 +      // flowfix: 1 = Veyra flow scale fixed everywhere, 0 = only on static-data frames
++    int textmask=-1;
++    int thin=20;
++    bool textMaskOn()const{return textmask<0?refreshes==3:textmask!=0;}
 +    bool operator==(const Settings&)const=default;
 +    static Settings load(const std::wstring& path){Settings s;FILE* f=nullptr;if(_wfopen_s(&f,path.c_str(),L"r")||!f)return s;char line[256];
 +        while(fgets(line,sizeof line,f)){char key[64]={};int v=0;if(sscanf_s(line," %63[a-z] = %d",key,unsigned(sizeof key),&v)==2){const std::string k(key);
-+            if(k=="enable")s.enable=v!=0;else if(k=="zero")s.zero=v!=0;else if(k=="selfcheck")s.selfcheck=v!=0;else if(k=="offset"&&v>=1&&v<=4)s.offset=v;else if(k=="dump"&&v>=0&&v<=3600)s.dump=v;else if(k=="flowfix"&&(v==0||v==1))s.flowfix=v;else if(k=="camfit"&&(v==0||v==1))s.camfit=v;else if(k=="fzskip"&&(v==0||v==1))s.fzskip=v;else if(k=="refreshes"&&(v==0||v==2||v==3||v==4))s.refreshes=v;else if(k=="lag"&&v>=0&&v<=2)s.lag=v;}
++            if(k=="enable")s.enable=v!=0;else if(k=="zero")s.zero=v!=0;else if(k=="selfcheck")s.selfcheck=v!=0;else if(k=="offset"&&v>=1&&v<=4)s.offset=v;else if(k=="dump"&&v>=0&&v<=3600)s.dump=v;else if(k=="flowfix"&&(v==0||v==1))s.flowfix=v;else if(k=="camfit"&&(v==0||v==1))s.camfit=v;else if(k=="fzskip"&&(v==0||v==1))s.fzskip=v;else if(k=="refreshes"&&(v==0||v==2||v==3||v==4))s.refreshes=v;else if(k=="lag"&&v>=0&&v<=2)s.lag=v;else if(k=="textmask"&&v>=-1&&v<=1)s.textmask=v;else if(k=="thin"&&v>=0&&v<=31)s.thin=v;}
 +            else{std::string t;for(const char* c=line;*c;++c)if(*c!=' '&&*c!='\t'&&*c!='\r'&&*c!='\n')t+=*c;if(t=="lag=auto")s.lag=-1;}}
 +        fclose(f);return s;}
 +};
@@ -780,6 +842,13 @@ index 0000000000000000000000000000000000000000..f3ce00f37c36abdb94efdce404ff3cdd
 +inline std::atomic<bool>& fortyFlag(){static std::atomic<bool> f{false};return f;}
 +inline bool enabled(){return enabledFlag().load(std::memory_order_relaxed);}
 +inline std::atomic<bool>& camFitFlag(){static std::atomic<bool> f{true};return f;}   // the camfit setting, read by the capture thread
++inline std::atomic<bool>& textMaskFlag(){static std::atomic<bool> f{false};return f;}   // textmask in effect: the graph's initialize and the capture thread read it
++inline std::atomic<unsigned>& thinFlag(){static std::atomic<unsigned> n{20};return n;}   // the thin setting, read by the graph when it hands a data picture to frame generation
++// The box of the source picture the graph's text mask covers (EnhanceGraph::egUiMaskBox), set by the graph in use, read by
++// the capture thread: x | y << 16 | w << 32 | h << 48, 0 = no box (no text mask in this graph). With it, the source size
++// the box was made for: width | height << 16 (written first; the capture thread finds text only in a picture of that size).
++inline std::atomic<uint64_t>& uiMaskBoxFlag(){static std::atomic<uint64_t> n{0};return n;}
++inline std::atomic<uint32_t>& uiMaskSourceFlag(){static std::atomic<uint32_t> n{0};return n;}
 +inline std::atomic<int>& lagSetting(){static std::atomic<int> n{-1};return n;}   // the lag setting, read by the capture thread
 +// Set by the capture thread: the capture format is one this reader can read (P010, a supported size). While it is false the
 +// engine sends no heartbeat, so the console keeps the data off instead of sending pictures nobody here would recognise.
@@ -818,12 +887,40 @@ index 0000000000000000000000000000000000000000..f3ce00f37c36abdb94efdce404ff3cdd
 +    std::vector<float> depth;   // w*h, reversed Z (far = 0)
 +    float meanAbs=0;            // mean |v| over valid samples (px)
 +    uint32_t invalid=0;         // samples with |v| >= 8192 or not finite (written as 0)
-+    uint32_t moving=0;          // samples with |v| >= 0.5 px (0 = a frozen world: paused game, menus)
++    uint32_t moving=0;          // samples with any motion at all (0 = a frozen world: paused game, menus; a live picture at rest still moves by fractions of a pixel)
 +    bool camOk=false;           // the camera's move was worked out from this picture (ExtGuideCamera.h); false = use the made-up camera
 +    std::array<float,36> cam{}; // clipToPrevClip[16], prevClipToClip[16], near, far, vertical field of view (radians), aspect
 +    float camFov=0,camResidual=0;   // field of view in use (degrees); what the fit leaves unexplained (median, px)
 +    std::shared_ptr<const std::vector<uint32_t>> baseWords;
 +    std::shared_ptr<const SecondSlotFrame> secondSlot;
++};
++// A frozen world: the game sends no motion at all (up to 63 misread samples are let through). Such data says nothing
++// about a picture that still changes, like a menu over a paused game. Small motion is not frozen.
++inline bool frozenWorld(const Guidance& g){return g.moving<64;}
++// The game drew no new 3D picture: its depth is the same as with the picture before, sample for sample. That is a paused
++// game. What it sends as motion then says nothing about the picture on screen: a pause menu opened while driving
++// repeats that last picture's full motion for as long as it is up, and on the paused 3D map part of the motion holds
++// other, changing content (about 3,000 of 518,400 samples change per picture). Such a picture is treated like a frozen
++// world. A live picture changes a few thousand depth samples from one picture to the next even from a camera at rest.
++// Depth alone can repeat in a live view without edges (open sky, a pan over open water). There nearly every motion
++// sample changes from picture to picture, so repeated depth counts only while at most a tenth of the motion changed.
++// One call per game picture that has data, in order. The same data object handed in twice is the receiver's own reuse,
++// not the game repeating, and does not count.
++class RepeatedData {
++public:
++    bool onPicture(const std::shared_ptr<const Guidance>& g){
++        if(!g||g==last_)return false;
++        bool same=last_&&g->w==last_->w&&g->h==last_->h&&!g->depth.empty()&&g->mv.size()==last_->mv.size()&&g->depth==last_->depth;
++        if(same&&g->mv!=last_->mv){
++            size_t differ=0;const size_t limit=g->mv.size()/10;
++            for(size_t i=0;i<g->mv.size()&&differ<=limit;++i)differ+=g->mv[i]!=last_->mv[i];
++            if(differ>limit)same=false;
++        }
++        last_=g;return same;
++    }
++    void reset(){last_.reset();}
++private:
++    std::shared_ptr<const Guidance> last_;
 +};
 +struct Thumb {std::array<uint16_t,kTW*kTH> y{};};
 +
@@ -1039,7 +1136,7 @@ index 0000000000000000000000000000000000000000..f3ce00f37c36abdb94efdce404ff3cdd
 +        const uint32_t b0=t.byteOf[f.Y(x,r)],b1=t.byteOf[f.Y(x+kMW,r)],b2=t.byteOf[f.Y(x,r+kMH)],b3=t.byteOf[f.Y(x+kMW,r+kMH)];
 +        const uint32_t X12=(b0<<4)|(b1>>4),Y12=((b1&15)<<8)|b2;const float vx=t.half12[X12],vy=t.half12[Y12];
 +        const size_t i=size_t(r)*kMW+x;
-+        if(std::isfinite(vx)&&std::isfinite(vy)&&std::fabs(vx)<8192&&std::fabs(vy)<8192){g->mv[i]=(X12<<4)|((Y12<<4)<<16);{const float m=std::sqrt(vx*vx+vy*vy);sum+=m;g->moving+=m>=0.5f;}++valid;}
++        if(std::isfinite(vx)&&std::isfinite(vy)&&std::fabs(vx)<8192&&std::fabs(vy)<8192){g->mv[i]=(X12<<4)|((Y12<<4)<<16);{const float m=std::sqrt(vx*vx+vy*vy);sum+=m;g->moving+=m>0.0f;}++valid;}
 +        else{g->mv[i]=0;++g->invalid;}
 +        g->depth[i]=t.depth8[b3];
 +    }
@@ -2188,10 +2285,10 @@ index 0000000000000000000000000000000000000000..5433efe1d952c06bc0088dc151d89ab5
 +}
 diff --git a/include/veyra/pipeline/ExtGuideSecondSlotUpload.h b/include/veyra/pipeline/ExtGuideSecondSlotUpload.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..011d6bbd66278c14b542ab3d3fcfede2be5a707d
+index 0000000000000000000000000000000000000000..514243c816e0176e1529d5bcb428049a08cccbdb
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideSecondSlotUpload.h
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,83 @@
 +#pragma once
 +#include "veyra/pipeline/ExtGuide40.h"
 +#include "veyra/pipeline/GpuPassUtils.h"
@@ -2235,7 +2332,8 @@ index 0000000000000000000000000000000000000000..011d6bbd66278c14b542ab3d3fcfede2
 +        }
 +        ready_=true;return true;
 +    }
-+    bool record(ID3D12GraphicsCommandList* list,const Guidance& g,bool zero,ID3D12Resource* motion,ID3D12Resource* depth,D3D12_RESOURCE_STATES& textureState){
++    // thinMode: the thin-object rule of ExtGuideSecondSlotFinalize.hlsl (0 = off, the samples are written as decoded).
++    bool record(ID3D12GraphicsCommandList* list,const Guidance& g,bool zero,ID3D12Resource* motion,ID3D12Resource* depth,D3D12_RESOURCE_STATES& textureState,unsigned thinMode){
 +        if(!g.secondSlot||!decoded_||!g.secondSlot->baseWords||g.secondSlot->baseWords->size()!=960*540||g.mv.size()!=960*540)return false;
 +        const auto& frame=*g.secondSlot;
 +        if(!frame.info.baseBound||!second::validateFrameEnvelope(frame.packet,frame.info))return false;
@@ -2256,7 +2354,7 @@ index 0000000000000000000000000000000000000000..011d6bbd66278c14b542ab3d3fcfede2
 +        transition(list,motion,textureState,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);transition(list,depth,textureState,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 +        ID3D12DescriptorHeap* heaps[]={heap_.Get()};list->SetDescriptorHeaps(1,heaps);
 +        list->SetComputeRootSignature(resolveRoot_.Get());list->SetPipelineState(resolvePso_.Get());list->SetComputeRootShaderResourceView(0,decoded_->GetGPUVirtualAddress());list->SetComputeRootDescriptorTable(1,heap_->GetGPUDescriptorHandleForHeapStart());
-+        uint32_t output[]={w_,h_,uint32_t(zero),0};list->SetComputeRoot32BitConstants(2,4,output,0);list->Dispatch((w_+7)/8,(h_+7)/8,1);
++        uint32_t output[]={w_,h_,uint32_t(zero),thinMode};list->SetComputeRoot32BitConstants(2,4,output,0);list->Dispatch((w_+7)/8,(h_+7)/8,1);
 +        transition(list,motion,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);transition(list,depth,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);textureState=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;return true;
 +    }
 +    void reset(){
@@ -2274,12 +2372,384 @@ index 0000000000000000000000000000000000000000..011d6bbd66278c14b542ab3d3fcfede2
 +    D3D12_RESOURCE_STATES decodedState_=D3D12_RESOURCE_STATE_COMMON;
 +};
 +}
+diff --git a/include/veyra/pipeline/ExtGuideThin.h b/include/veyra/pipeline/ExtGuideThin.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..27de46ef3b8d436675e1b84a1833572a9459d8e7
+--- /dev/null
++++ b/include/veyra/pipeline/ExtGuideThin.h
+@@ -0,0 +1,171 @@
++#pragma once
++// ext-guide: the thin-object rule of shaders/ExtGuideSecondSlotFinalize.hlsl on the CPU, for the host test
++// (pc/tests/test_thin_objects.cpp) and for offline measurements on decoded data. The app itself runs the shader; this copy
++// follows it function by function and must be changed together with it.
++//
++// The game's motion and depth are one hard sample per pixel, while a thin object in the picture is soft, and up to a
++// quarter of the samples of a one-pixel-wide object miss it. Picture pixels that show the object but carry the far depth
++// and the background's motion are left behind in the in-between pictures. `mode` switches on two repairs (0 = off:
++// every sample stays exactly as decoded). Both read only the decoded samples, so a repaired sample is never the source
++// of another repair:
++//   bit 0 (1)   gap closing: a sample with a nearer sample on BOTH sides of it (left and right, above and below, or
++//               across either diagonal; nearer by more than kGapStep depth codes) takes the motion and the depth of the
++//               nearer of the two. With several such pairs: the pair whose farther sample is nearest (when equal, the
++//               first of left-right, up-down, the two diagonals). An edge with near samples on one side only stays.
++//   bits 1-3    sky reach, only for a sample still at the far plane (depth code 0) after gap closing. It takes the
++//               motion of the closest sample that has depth (code > 0):
++//                 1, 2, 3  within 1, 2 or 4 pixels (equally close: the nearer depth, then the first in row order);
++//                 4        by speed: 16 directions, 1 to 12 pixels out. A sample s pixels out along direction d counts
++//                          when s <= 1.5 or s <= 1 + 0.2 * |(its motion - the sky sample's motion) . d| * 0.75
++//                          (0.75: pixels of the game's buffers to 1080p pixels). The smallest s wins (equal: the nearer
++//                          depth, then the first direction);
++//                 5        the near-sky rule of 30 Nov, for comparison: zero motion for sky with a near surface around;
++//                 6, 7     not used: no sky reach.
++//   bit 4 (16)  with sky reach 1 to 4 the sample takes that sample's depth as well (otherwise it stays at the far plane).
++// Samples: motion in pixels of the game's buffers (current -> previous), the depth code as sent (0 = far plane, larger =
++// nearer), row after row. The shader works on 1920 x 1080 samples; here the size is the caller's.
++// Self-contained (standard library only).
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++namespace veyra::extguide::thin {
++inline constexpr uint32_t kGapStep=2;        // depth codes: both neighbours must be nearer than the sample by more than this
++inline constexpr unsigned kModeMax=31;       // the largest mode value (5 bits)
++inline constexpr float kDir[16][2]={
++    {1.0f,0.0f},{0.92387953f,0.38268343f},{0.70710678f,0.70710678f},{0.38268343f,0.92387953f},
++    {0.0f,1.0f},{-0.38268343f,0.92387953f},{-0.70710678f,0.70710678f},{-0.92387953f,0.38268343f},
++    {-1.0f,0.0f},{-0.92387953f,-0.38268343f},{-0.70710678f,-0.70710678f},{-0.38268343f,-0.92387953f},
++    {0.0f,-1.0f},{0.38268343f,-0.92387953f},{0.70710678f,-0.70710678f},{0.92387953f,-0.38268343f}};
++
++// The decoded samples of one data picture (not owned).
++struct Field {
++    const float* mx=nullptr;const float* my=nullptr;const uint8_t* depth=nullptr;int w=0,h=0;
++    bool inside(int x,int y)const{return x>=0&&y>=0&&x<w&&y<h;}
++    size_t at(int x,int y)const{return size_t(y)*size_t(w)+size_t(x);}
++    uint32_t z(int x,int y)const{return depth[at(x,y)];}
++};
++struct Sample {float mx=0.0f,my=0.0f;uint32_t depth=0;};
++
++// Gap closing for the sample at (x, y) with depth code `own`. True: (fromX, fromY) is the sample to copy, `depth` its
++// depth code.
++inline bool closeGap(const Field& f,int x,int y,uint32_t own,int& fromX,int& fromY,uint32_t& depth){
++    static constexpr int side[4][2]={{1,0},{0,1},{1,1},{1,-1}};
++    bool found=false;uint32_t bestFar=0;
++    fromX=x;fromY=y;depth=own;
++    for(int k=0;k<4;++k){
++        const int ax=x-side[k][0],ay=y-side[k][1],bx=x+side[k][0],by=y+side[k][1];
++        if(f.inside(ax,ay)&&f.inside(bx,by)){
++            const uint32_t da=f.z(ax,ay),db=f.z(bx,by);
++            const uint32_t farther=da<db?da:db;
++            if(farther>own+kGapStep&&(!found||farther>bestFar)){
++                found=true;bestFar=farther;
++                if(db>da){fromX=bx;fromY=by;depth=db;}else{fromX=ax;fromY=ay;depth=da;}
++            }
++        }
++    }
++    return found;
++}
++// The closest sample with depth within `reach` pixels of (x, y) (reach 1, 2 or 4).
++inline bool nearestInDisc(const Field& f,int x,int y,int reach,int& fromX,int& fromY,uint32_t& depth){
++    bool found=false;int best=0;
++    fromX=x;fromY=y;depth=0;
++    for(int dy=-reach;dy<=reach;++dy){
++        for(int dx=-reach;dx<=reach;++dx){
++            const int away=dx*dx+dy*dy;   // squared distance
++            const int qx=x+dx,qy=y+dy;
++            if(away<=reach*reach&&f.inside(qx,qy)){
++                const uint32_t z=f.z(qx,qy);
++                if(z>0&&(!found||away<best||(away==best&&z>depth))){
++                    found=true;best=away;fromX=qx;fromY=qy;depth=z;
++                }
++            }
++        }
++    }
++    return found;
++}
++// The closest sample with depth that moves fast enough against the sky sample at (x, y) (its motion: ownX, ownY) to
++// count. The products are kept in separate statements so that the compiler does not merge them into one rounding step.
++inline bool nearestBySpeed(const Field& f,int x,int y,float ownX,float ownY,int& fromX,int& fromY,uint32_t& depth){
++    bool found=false;
++    fromX=x;fromY=y;depth=0;
++    for(int s=1;s<=12&&!found;++s){
++        for(int k=0;k<16;++k){
++            const float dx=kDir[k][0],dy=kDir[k][1];
++            const float stepX=dx*float(s),stepY=dy*float(s);
++            const int qx=x+int(std::floor(stepX+0.5f)),qy=y+int(std::floor(stepY+0.5f));
++            if(f.inside(qx,qy)){
++                const uint32_t z=f.z(qx,qy);
++                // depth is 0 until a sample of this distance counts; after that only a nearer one replaces it.
++                if(z>depth){
++                    bool counts=float(s)<=1.5f;
++                    if(!counts){
++                        const float alongX=(f.mx[f.at(qx,qy)]-ownX)*dx;
++                        const float alongY=(f.my[f.at(qx,qy)]-ownY)*dy;
++                        const float along=alongX+alongY;
++                        const float scaled=0.2f*std::fabs(along);
++                        const float part=scaled*0.75f;
++                        counts=float(s)<=1.0f+part;
++                    }
++                    if(counts){found=true;fromX=qx;fromY=qy;depth=z;}
++                }
++            }
++        }
++    }
++    return found;
++}
++// The near-sky rule of 30 Nov, as it was tried then (sky reach 5): sky with a near surface (depth code 128 or more)
++// on one of three rings around it, as wide as the sky sample's own motion (2 to 96 pixels).
++inline bool nearForeground(const Field& f,int x,int y,float motionX,float motionY){
++    static constexpr int dir[8][2]={{1,0},{0,1},{-1,0},{0,-1},{1,1},{-1,1},{1,-1},{-1,-1}};
++    // fmin and fmax as the shader's clamp: a value that is not a number gives the lower bound.
++    const float squareX=motionX*motionX,squareY=motionY*motionY;
++    const float radius=std::fmin(std::fmax(0.75f*std::sqrt(squareX+squareY),2.0f),96.0f);
++    for(int ring=1;ring<=3;++ring){
++        for(int k=0;k<8;++k){
++            const float offset=radius*float(ring)/3.0f*(k>=4?0.70710678f:1.0f);
++            const float stepX=float(dir[k][0])*offset,stepY=float(dir[k][1])*offset;
++            // nearbyint rounds halves to the even number, as the shader's round does.
++            const int qx=int(std::fmin(std::fmax(std::nearbyint(float(x)+stepX),0.0f),float(f.w-1)));
++            const int qy=int(std::fmin(std::fmax(std::nearbyint(float(y)+stepY),0.0f),float(f.h-1)));
++            if(f.z(qx,qy)>=128u)return true;
++        }
++    }
++    return false;
++}
++// What the shader writes for the sample at (x, y): its motion and its depth code.
++inline Sample resolveSample(const Field& f,int x,int y,unsigned mode){
++    const size_t i=f.at(x,y);
++    Sample out{f.mx[i],f.my[i],f.depth[i]};
++    if(mode==0)return out;
++    const float ownX=out.mx,ownY=out.my;
++    int fromX=x,fromY=y;uint32_t z=out.depth;
++    if((mode&1u)!=0){
++        if(closeGap(f,x,y,out.depth,fromX,fromY,z)){out.mx=f.mx[f.at(fromX,fromY)];out.my=f.my[f.at(fromX,fromY)];out.depth=z;}
++    }
++    const unsigned reach=(mode>>1)&7u;
++    // z is 0 only for a far-plane sample that gap closing left alone.
++    if(z==0&&reach>=1&&reach<=5){
++        if(reach==5){
++            if(nearForeground(f,x,y,ownX,ownY)){out.mx=0.0f;out.my=0.0f;}
++        }else{
++            bool hit=false;
++            if(reach==4)hit=nearestBySpeed(f,x,y,ownX,ownY,fromX,fromY,z);
++            else hit=nearestInDisc(f,x,y,reach==3?4:int(reach),fromX,fromY,z);
++            if(hit){
++                out.mx=f.mx[f.at(fromX,fromY)];out.my=f.my[f.at(fromX,fromY)];
++                if((mode&16u)!=0)out.depth=z;
++            }
++        }
++    }
++    return out;
++}
++// The whole picture. The outputs hold w x h samples each and must not be the inputs.
++inline void resolve(const Field& f,unsigned mode,float* mx,float* my,uint8_t* depth){
++    for(int y=0;y<f.h;++y)
++        for(int x=0;x<f.w;++x){
++            const Sample s=resolveSample(f,x,y,mode);
++            const size_t i=f.at(x,y);
++            mx[i]=s.mx;my[i]=s.my;depth[i]=uint8_t(s.depth);
++        }
++}
++}
+diff --git a/include/veyra/pipeline/ExtGuideUiMask.h b/include/veyra/pipeline/ExtGuideUiMask.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..56d0baca1894df8f33fe185bda041348ff6e6592
+--- /dev/null
++++ b/include/veyra/pipeline/ExtGuideUiMask.h
+@@ -0,0 +1,130 @@
++#pragma once
++// ext-guide: screen text found with the game's own motion, for the subtitle protection (SubtitleHold's external mask).
++//
++// With every game picture the console sends the game's motion (ExtGuideDecider.h, Guidance). Text drawn over the 3D
++// scene does not move with it: where the game says the scene under a pixel moved by a few pixels, the pixel did not
++// change, and the previous picture moved along that motion would have changed it, something stands over the scene
++// there. Per pixel of a box of the source picture (1080p pixels), one call per game picture, in order:
++//   1. still: its 10-bit luma changed by at most kUiStill since the previous game picture;
++//   2. seed: still, the picture has game data, the game's motion there (nearest sample) is at least kUiMinMotion
++//      source pixels, and the previous picture at the place the motion points to (current -> previous, rounded to
++//      the nearest pixel) differs from it by at least kUiMovedDiff;
++//   3. a seed counts only with at least kUiMinNeighbours seeds among its 8 neighbours (single pixels on a road go);
++//   4. every pixel keeps a count: a pixel that changed is cleared (the text changed or went away), a counted seed
++//      sets it to kUiHold, any other still pixel lowers it by one. A picture without game data (none, or a paused
++//      game) leaves the count of still pixels as it is, so a pause does not wear the marks down;
++//   5. the mask is every pixel with a count, grown by one pixel (8 neighbours) inside the box.
++// The first picture after configure() or reset() has no picture before it: its mask is empty.
++// Self-contained (standard library and ExtGuideDecider.h): the host tests build it with clang++ (pc/tests/test_ui_mask.cpp).
++#include <algorithm>
++#include <bit>
++#include <cmath>
++#include <cstdint>
++#include <cstdlib>
++#include <memory>
++#include <vector>
++#include "veyra/pipeline/ExtGuideDecider.h"
++namespace veyra::extguide {
++inline constexpr int kUiStill=4;               // 10-bit codes: a pixel that changed by no more than this did not change
++inline constexpr float kUiMinMotion=2.0f;      // source pixels: the least game motion under a seed
++inline constexpr int kUiMovedDiff=16;          // 10-bit codes: the previous picture moved along the motion differs by at least this
++inline constexpr unsigned kUiMinNeighbours=2;  // of a seed's 8 neighbours at least this many are seeds, or it does not count
++inline constexpr uint8_t kUiHold=20;           // game pictures a still pixel stays marked after its last counted seed
++inline constexpr float kUiMaxMotion=8192.0f;   // a motion part this large, or not a number, makes the sample no motion (as decode())
++
++// A box of the source picture, one byte a pixel: 255 = screen text, 0 = not.
++struct UiMask {uint32_t x=0,y=0,w=0,h=0;std::vector<uint8_t> on;};
++
++// Runs on the capture thread: about 1200 x 200 box pixels and a copy of the full luma plane per game picture. Buffers
++// are kept from call to call; only the returned mask is new each time.
++class UiMaskFinder {
++public:
++    // The source picture's size and the box in it (clipped to the picture). A change starts over.
++    void configure(uint32_t srcW,uint32_t srcH,uint32_t boxX,uint32_t boxY,uint32_t boxW,uint32_t boxH){
++        boxX=std::min(boxX,srcW);boxY=std::min(boxY,srcH);boxW=std::min(boxW,srcW-boxX);boxH=std::min(boxH,srcH-boxY);
++        if(srcW==w_&&srcH==h_&&boxX==bx_&&boxY==by_&&boxW==bw_&&boxH==bh_)return;
++        w_=srcW;h_=srcH;bx_=boxX;by_=boxY;bw_=boxW;bh_=boxH;
++        const size_t full=size_t(w_)*h_,box=size_t(bw_)*bh_;
++        prev_.assign(full,0);cur_.assign(full,0);still_.assign(box,0);seed_.assign(box,0);count_.assign(box,0);
++        sx_.assign(bw_,0);mx_.assign(bw_,0.0f);my_.assign(bw_,0.0f);
++        reset();
++    }
++    void reset(){havePrev_=false;std::fill(count_.begin(),count_.end(),uint8_t(0));seeds_=counted_=marked_=0;}
++    // y: the picture's P010 luma plane (16-bit little-endian samples, the 10-bit value in the top bits), srcW x srcH.
++    // g: this picture's game data, nullptr when there is none or the game is paused. nullptr back = no box configured.
++    std::shared_ptr<const UiMask> onPicture(const uint16_t* y,size_t strideBytes,const Guidance* g){
++        if(!y||!bw_||!bh_)return nullptr;
++        auto mask=std::make_shared<UiMask>();mask->x=bx_;mask->y=by_;mask->w=bw_;mask->h=bh_;mask->on.assign(size_t(bw_)*bh_,0);
++        for(uint32_t r=0;r<h_;++r){
++            const auto* in=reinterpret_cast<const uint16_t*>(reinterpret_cast<const uint8_t*>(y)+size_t(r)*strideBytes);
++            uint16_t* out=cur_.data()+size_t(r)*w_;for(uint32_t x=0;x<w_;++x)out[x]=uint16_t(in[x]>>6);
++        }
++        seeds_=counted_=marked_=0;
++        if(!havePrev_){havePrev_=true;cur_.swap(prev_);return mask;}
++        const bool data=g&&g->w&&g->h&&g->inW&&g->inH&&g->mv.size()==size_t(g->w)*g->h;
++        // 1, 2: still pixels and seeds. The motion of a sample row is turned into source pixels once (it serves 2 rows).
++        float kx=0,ky=0;
++        if(data){kx=float(w_)/float(g->inW);ky=float(h_)/float(g->inH);
++            for(uint32_t c=0;c<bw_;++c)sx_[c]=std::min<uint32_t>(g->w-1,uint32_t(uint64_t(bx_+c)*g->w/w_));}
++        uint32_t sampleRow=UINT32_MAX;
++        for(uint32_t r=0;r<bh_;++r){
++            const uint32_t py=by_+r;
++            const uint16_t* now=cur_.data()+size_t(py)*w_;const uint16_t* before=prev_.data()+size_t(py)*w_;
++            uint8_t* still=still_.data()+size_t(r)*bw_;uint8_t* seed=seed_.data()+size_t(r)*bw_;
++            if(data){const uint32_t sy=std::min<uint32_t>(g->h-1,uint32_t(uint64_t(py)*g->h/h_));
++                if(sy!=sampleRow){sampleRow=sy;const uint32_t* mv=g->mv.data()+size_t(sy)*g->w;
++                    for(uint32_t c=0;c<bw_;++c){const uint32_t word=mv[sx_[c]];
++                        float vx=halfToFloat(uint16_t(word&0xFFFFu)),vy=halfToFloat(uint16_t(word>>16));
++                        if(!(std::fabs(vx)<kUiMaxMotion)||!(std::fabs(vy)<kUiMaxMotion))vx=vy=0;   // not a number fails the test too
++                        mx_[c]=vx*kx;my_[c]=vy*ky;}}}
++            for(uint32_t c=0;c<bw_;++c){
++                const uint32_t px=bx_+c;const int v=now[px];
++                still[c]=uint8_t(std::abs(v-int(before[px]))<=kUiStill);seed[c]=0;
++                if(!still[c]||!data)continue;
++                const float dx=mx_[c],dy=my_[c];
++                if(dx*dx+dy*dy<kUiMinMotion*kUiMinMotion)continue;
++                const int qx=std::clamp(int(std::floor(float(px)+dx+0.5f)),0,int(w_)-1),qy=std::clamp(int(std::floor(float(py)+dy+0.5f)),0,int(h_)-1);
++                seed[c]=uint8_t(std::abs(v-int(prev_[size_t(qy)*w_+uint32_t(qx)]))>=kUiMovedDiff);seeds_+=seed[c];
++            }
++        }
++        // 3, 4: counted seeds (neighbours on the raw seed map; outside the box counts as no seed) and the counts.
++        for(uint32_t r=0;r<bh_;++r)for(uint32_t c=0;c<bw_;++c){
++            const size_t i=size_t(r)*bw_+c;
++            if(!still_[i]){count_[i]=0;continue;}
++            if(!data)continue;
++            bool counts=false;
++            if(seed_[i]){unsigned n=0;
++                for(uint32_t rr=r?r-1:0;rr<=std::min(r+1,bh_-1);++rr)for(uint32_t cc=c?c-1:0;cc<=std::min(c+1,bw_-1);++cc)n+=seed_[size_t(rr)*bw_+cc];
++                counts=n-1>=kUiMinNeighbours;}   // n includes the seed itself
++            if(counts){count_[i]=kUiHold;++counted_;}else if(count_[i])--count_[i];
++        }
++        // 5: the mask, grown by one pixel inside the box.
++        for(uint32_t r=0;r<bh_;++r)for(uint32_t c=0;c<bw_;++c){
++            if(!count_[size_t(r)*bw_+c])continue;
++            for(uint32_t rr=r?r-1:0;rr<=std::min(r+1,bh_-1);++rr)for(uint32_t cc=c?c-1:0;cc<=std::min(c+1,bw_-1);++cc)mask->on[size_t(rr)*bw_+cc]=255;
++        }
++        for(const uint8_t b:mask->on)marked_+=b!=0;
++        cur_.swap(prev_);
++        return mask;
++    }
++    // fp16 bits -> float, every one of the 65,536 values as Tables::toFloat (without its ldexp per call).
++    static float halfToFloat(uint16_t h){
++        const uint32_t s=uint32_t(h&0x8000u)<<16,e=(h>>10)&31u,m=h&1023u;
++        if(e==31)return std::bit_cast<float>(s|0x7F800000u|(m<<13));       // infinity, not a number
++        if(e)return std::bit_cast<float>(s|((e+112u)<<23)|(m<<13));         // normal: exponent bias 15 -> 127
++        const float v=float(m)*(1.0f/16777216.0f);return s?-v:v;          // zero and subnormal: m * 2^-24
++    }
++    // The last picture: seeds before and after the speckle removal, and the mask's pixels (for checks and logs).
++    uint32_t seeds()const{return seeds_;}
++    uint32_t counted()const{return counted_;}
++    uint32_t marked()const{return marked_;}
++private:
++    uint32_t w_=0,h_=0,bx_=0,by_=0,bw_=0,bh_=0;
++    bool havePrev_=false;
++    std::vector<uint16_t> prev_,cur_;            // 10-bit luma of the previous and this game picture, whole picture
++    std::vector<uint8_t> still_,seed_,count_;    // per box pixel
++    std::vector<uint32_t> sx_;                   // box column -> motion sample column
++    std::vector<float> mx_,my_;                  // the motion of the current sample row, source pixels per box column
++    uint32_t seeds_=0,counted_=0,marked_=0;
++};
++}
+diff --git a/include/veyra/pipeline/ExtGuideUiMaskUpload.h b/include/veyra/pipeline/ExtGuideUiMaskUpload.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..c5883964d26224209dce196fb9a62115ba5948ab
+--- /dev/null
++++ b/include/veyra/pipeline/ExtGuideUiMaskUpload.h
+@@ -0,0 +1,53 @@
++#pragma once
++// ext-guide: puts the screen-text mask of one game picture (ExtGuideUiMask.h, UiMask: one byte a pixel of a box of the
++// source picture) into an R8_UNORM texture of the box's size, SubtitleHold's external mask (SubtitleHold::setExternalMask).
++// As GuidanceUpload: record() writes a rotating upload buffer on the CPU and copies it on the caller's list; the texture
++// ends in NON_PIXEL_SHADER_RESOURCE, owned here (not in the graph's tracker). No mask, or one of another size: zeros.
++#include "veyra/pipeline/GpuPassUtils.h"
++#include "veyra/pipeline/ExtGuideUiMask.h"
++#include <cstring>
++#include <d3d12.h>
++#include <wrl/client.h>
++namespace veyra::extguide {
++class UiMaskUpload {
++public:
++    bool ensure(ID3D12Device* device,uint32_t w,uint32_t h){
++        if(texture_&&w==w_&&h==h_)return true;
++        reset();if(!device||!w||!h)return false;w_=w;h_=h;
++        // Only copied to and read by a shader: no unordered access.
++        texture_=pipeline::makeTexture(device,w,h,DXGI_FORMAT_R8_UNORM,false);
++        if(!texture_){reset();return false;}
++        D3D12_RESOURCE_DESC d=texture_->GetDesc();UINT64 total=0;device->GetCopyableFootprints(&d,0,1,0,&fp_,nullptr,nullptr,&total);
++        for(auto& u:up_){u.buf=pipeline::makeUploadBuffer(device,total);if(!u.buf||FAILED(u.buf->Map(0,nullptr,reinterpret_cast<void**>(&u.ptr)))){reset();return false;}}
++        state_=D3D12_RESOURCE_STATE_COMMON;
++        return true;
++    }
++    // Caller guarantees the GPU finished with an upload buffer kRing records ago (one record per real frame, as GuidanceUpload).
++    bool record(ID3D12GraphicsCommandList* list,const UiMask* m){
++        if(!texture_||!list)return false;
++        auto& u=up_[next_++%kRing];
++        const bool use=m&&m->w==w_&&m->h==h_&&m->on.size()==size_t(w_)*h_;
++        for(uint32_t y=0;y<h_;++y){uint8_t* row=u.ptr+fp_.Offset+size_t(y)*fp_.Footprint.RowPitch;
++            if(use)std::memcpy(row,m->on.data()+size_t(y)*w_,w_);else std::memset(row,0,w_);}
++        D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.pResource=texture_.Get();
++        b.Transition.StateBefore=state_;b.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_DEST;b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
++        if(state_!=D3D12_RESOURCE_STATE_COPY_DEST)list->ResourceBarrier(1,&b);
++        D3D12_TEXTURE_COPY_LOCATION dst{},src{};src.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
++        src.pResource=u.buf.Get();src.PlacedFootprint=fp_;dst.pResource=texture_.Get();dst.SubresourceIndex=0;list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
++        b.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;b.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
++        list->ResourceBarrier(1,&b);state_=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
++        return true;
++    }
++    ID3D12Resource* texture()const{return texture_.Get();}
++    uint32_t width()const{return w_;}
++    uint32_t height()const{return h_;}
++    void reset(){for(auto& u:up_){if(u.buf&&u.ptr)u.buf->Unmap(0,nullptr);u.buf.Reset();u.ptr=nullptr;}texture_.Reset();w_=h_=0;state_=D3D12_RESOURCE_STATE_COMMON;}
++    ~UiMaskUpload(){reset();}
++private:
++    static constexpr unsigned kRing=6;
++    struct Up{Microsoft::WRL::ComPtr<ID3D12Resource> buf;uint8_t* ptr=nullptr;};
++    Up up_[kRing];unsigned next_=0;
++    Microsoft::WRL::ComPtr<ID3D12Resource> texture_;uint32_t w_=0,h_=0;
++    D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp_{};D3D12_RESOURCE_STATES state_=D3D12_RESOURCE_STATE_COMMON;
++};
++}
 diff --git a/include/veyra/pipeline/ExtGuideUpload.h b/include/veyra/pipeline/ExtGuideUpload.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..55585950cee231e076dc240a05bbde03a878eeb6
+index 0000000000000000000000000000000000000000..5408fb8aeaae08d154bc4bb786aebab32706d9b5
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideUpload.h
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,76 @@
 +#pragma once
 +// ext-guide: puts one decoded GTA VI data picture (ExtGuideDecider.h Guidance, 1280x720, vectors in pixels of 2560x1440,
 +// current->previous, reversed-Z depth) into DLSS-FG inputs at HALF the FG work extent: R16G16_FLOAT motion (vectors unchanged:
@@ -2309,12 +2779,13 @@ index 0000000000000000000000000000000000000000..55585950cee231e076dc240a05bbde03
 +        return true;
 +    }
 +    // Caller guarantees the GPU finished with an upload buffer kRing records ago (the graph ring is shallower than kRing).
-+    bool record(ID3D12GraphicsCommandList* list,const Guidance& g,bool zeroMotion){
++    // thinMode (the thin setting, ExtGuideDecider.h) acts only on data pictures that came with the detail; the base-only map below stays as it is.
++    bool record(ID3D12GraphicsCommandList* list,const Guidance& g,bool zeroMotion,unsigned thinMode=0){
 +        if(!motion_||!g.w||!g.h||g.mv.size()!=size_t(g.w)*g.h)return false;
 +        inW_=g.inW?g.inW:kW;
 +        if(g.secondSlot){
 +            if(detailFailed_)return false;
-+            if(detail_.ensure(device_,motion_.Get(),depth_.Get(),w_,h_)&&detail_.record(list,g,zeroMotion,motion_.Get(),depth_.Get(),state_))return true;
++            if(detail_.ensure(device_,motion_.Get(),depth_.Get(),w_,h_)&&detail_.record(list,g,zeroMotion,motion_.Get(),depth_.Get(),state_,thinMode))return true;
 +            detailFailed_=true;veyra::log::error("extguide40","GPU detail upload failed; native guidance disabled until source reset");return false;
 +        }
 +        auto& u=up_[next_++%kRing];
@@ -2357,7 +2828,7 @@ index 0000000000000000000000000000000000000000..55585950cee231e076dc240a05bbde03
 +}
 diff --git a/include/veyra/pipeline/ExtGuideV2.h b/include/veyra/pipeline/ExtGuideV2.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..5f56c88cc43e06f95359f4ec6eec77acc99f47e0
+index 0000000000000000000000000000000000000000..80ebf1506e4bdba7d3b98dc6507327d3e44ae909
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideV2.h
 @@ -0,0 +1,233 @@
@@ -2439,7 +2910,7 @@ index 0000000000000000000000000000000000000000..5f56c88cc43e06f95359f4ec6eec77ac
 +    g->mv.resize(words.size());g->depth.resize(words.size());double sum=0;uint32_t valid=0;
 +    for(size_t i=0;i<words.size();++i){
 +        const uint32_t X12=words[i]>>20,Y12=(words[i]>>8)&0xFFF;const float vx=t.half12[X12],vy=t.half12[Y12];
-+        if(std::isfinite(vx)&&std::isfinite(vy)&&std::fabs(vx)<8192&&std::fabs(vy)<8192){g->mv[i]=(X12<<4)|((Y12<<4)<<16);const float m=std::sqrt(vx*vx+vy*vy);sum+=m;g->moving+=m>=0.5f;++valid;}
++        if(std::isfinite(vx)&&std::isfinite(vy)&&std::fabs(vx)<8192&&std::fabs(vy)<8192){g->mv[i]=(X12<<4)|((Y12<<4)<<16);const float m=std::sqrt(vx*vx+vy*vy);sum+=m;g->moving+=m>0.0f;++valid;}
 +        else{g->mv[i]=0;++g->invalid;}
 +        g->depth[i]=t.depth8[words[i]&0xFF];
 +    }
@@ -2594,6 +3065,53 @@ index 0000000000000000000000000000000000000000..5f56c88cc43e06f95359f4ec6eec77ac
 +    std::array<Entry,kKeep> ring_{};size_t n_=0;int64_t last_=INT64_MIN/2;uint64_t events_=0;
 +};
 +}
+diff --git a/include/veyra/pipeline/SubtitleHold.h b/include/veyra/pipeline/SubtitleHold.h
+index aa7c127583fe1630ada09851124291c8ee89f3c0..626962c7624e837a76fe66c0a9af8160ad2faee1 100644
+--- a/include/veyra/pipeline/SubtitleHold.h
++++ b/include/veyra/pipeline/SubtitleHold.h
+@@ -18,6 +18,14 @@ public:
+     //
+     bool initialize(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format, unsigned outputMode,
+                     ID3D12Resource* const shared[2]);
++    // ext-guide: screen text found by other means (ExtGuideUiMask.h, uploaded by ExtGuideUiMaskUpload.h), an R8 texture
++    // covering the zone at its own size (scaled to the zone). Its owner keeps it in NON_PIXEL_SHADER_RESOURCE; this pass
++    // never transitions it. mode 0 = not used, 1 = this pass's own bars or the external mask, 2 = the external mask only.
++    // Call before createViews.
++    void setExternalMask(ID3D12Resource* texture, uint32_t width, uint32_t height, unsigned mode);
++    // ext-guide: the mode (0, 1 or 2 as above) for the next updates, chosen per picture by the graph; it stays until set
++    // again, and setExternalMask starts it at its own mode. Without an external mask it is always 0.
++    void setMaskMode(unsigned mode) { maskMode_ = external_ && mode <= 2 ? mode : 0; }
+     // real[0..1]: the graph's two real-frame textures by parity; generated: its generated-frame textures.
+     void createViews(ID3D12Device* device, DescriptorStager& stager, ID3D12Resource* const real[2],
+                      ID3D12Resource* const* generated, unsigned generatedCount, ID3D12Resource* const detection[2]);
+@@ -56,5 +64,8 @@ private:
+     ID3D12Resource* real_[2]{};
+     ID3D12Resource* detection_[2]{};
+     ID3D12Resource* generated_[kMaxGenerated]{};
++    ID3D12Resource* external_ = nullptr;              // the external mask (setExternalMask), not owned
++    uint32_t externalW_ = 0, externalH_ = 0;
++    unsigned externalMode_ = 0, maskMode_ = 0;     // the mode given at setExternalMask; the one the mask step uses now
+ };
+ }
+diff --git a/include/veyra/pipeline/SubtitleHoldRule.h b/include/veyra/pipeline/SubtitleHoldRule.h
+index 3a7c0c2f547bbc8f9cc5c8a649fba0a5ef2ee1e4..45527b6498e74c9cd28ec6501156ce6df0cf2d22 100644
+--- a/include/veyra/pipeline/SubtitleHoldRule.h
++++ b/include/veyra/pipeline/SubtitleHoldRule.h
+@@ -28,9 +28,11 @@
+ //
+ // Everything here is the rule itself, without graphics: the shaders (shaders/PushOverlay*.hlsl) are the same
+ // statements, and tests/integration/PushGpuTests.cpp compares them with this file pixel by pixel. Change both
+-// together. The numbers were found on real frames of a real game (five clips, 23 November 2026) and are not to
+-// be changed without running that study again: a rule of this kind that is a little too eager draws artifacts
+-// round everything that moves (PushHudStill.h says how that went).
++// together. Not part of this rule: the external mask of ext-guide (SubtitleHold::setExternalMask, screen text found
++// with the game's own motion), which the mask step can add to the bars or use alone; without one (mode 0, the
++// default) the shaders are this rule unchanged. The numbers were found on real frames of a real game (five clips,
++// 23 November 2026) and are not to be changed without running that study again: a rule of this kind that is a
++// little too eager draws artifacts round everything that moves (PushHudStill.h says how that went).
+ #include <algorithm>
+ #include <cmath>
+ #include <cstdint>
 diff --git a/shaders/ExtGuideSecondSlotDecode.hlsl b/shaders/ExtGuideSecondSlotDecode.hlsl
 new file mode 100644
 index 0000000000000000000000000000000000000000..a4c37c45490584a1728c26a140c2b9995aefe643
@@ -2942,22 +3460,157 @@ index 0000000000000000000000000000000000000000..6611f53fc939790326f3d984a97eea3d
 +}
 diff --git a/shaders/ExtGuideSecondSlotFinalize.hlsl b/shaders/ExtGuideSecondSlotFinalize.hlsl
 new file mode 100644
-index 0000000000000000000000000000000000000000..0232729ea9127569bb23bb86a1d129ef88583099
+index 0000000000000000000000000000000000000000..6531022ad6925fec74fa3e65949938d8176b5ef0
 --- /dev/null
 +++ b/shaders/ExtGuideSecondSlotFinalize.hlsl
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,148 @@
 +ByteAddressBuffer Decoded:register(t0);
 +RWTexture2D<float2> Motion:register(u0);
 +RWTexture2D<float> Depth:register(u1);
-+cbuffer Params:register(b0){uint Width,Height,ZeroMotion,Unused;};
++cbuffer Params:register(b0){uint Width,Height,ZeroMotion,ThinMode;};
++// Thin objects. The game's motion and depth are one hard sample per pixel, while a thin object in the picture is soft,
++// and up to a quarter of the samples of a one-pixel-wide object miss it. Picture pixels that show the object but carry
++// the far depth and the background's motion are left behind in the in-between pictures. ThinMode switches on two
++// repairs (0 = off: every sample is written exactly as decoded). Both work in the 1920x1080 decoded samples and read
++// only what was decoded, so a repaired sample is never the source of another repair:
++//   bit 0 (1)   gap closing: a sample with a nearer sample on BOTH sides of it (left and right, above and below, or
++//               across either diagonal; nearer by more than kThinGapStep depth codes) takes the motion and the depth of
++//               the nearer of the two. With several such pairs: the pair whose farther sample is nearest (when equal,
++//               the first of left-right, up-down, the two diagonals). An edge with near samples on one side only stays.
++//   bits 1-3    sky reach, only for a sample still at the far plane (depth code 0) after gap closing. It takes the
++//               motion of the closest sample that has depth (code > 0):
++//                 1, 2, 3  within 1, 2 or 4 pixels (equally close: the nearer depth, then the first in row order);
++//                 4        by speed: 16 directions, 1 to 12 pixels out. A sample s pixels out along direction d counts
++//                          when s <= 1.5 or s <= 1 + 0.2 * |(its motion - the sky sample's motion) . d| * 0.75
++//                          (0.75: pixels of the game's buffers to 1080p pixels). The smallest s wins (equal: the nearer
++//                          depth, then the first direction);
++//                 5        the near-sky rule of 30 Nov, for comparison: zero motion for sky with a near surface around;
++//                 6, 7     not used: no sky reach.
++//   bit 4 (16)  with sky reach 1 to 4 the sample takes that sample's depth as well (otherwise it stays at the far plane).
++// The same rule on the CPU, for the host test and offline measurements: include/veyra/pipeline/ExtGuideThin.h. A change
++// here must be made there too (pc/tests/test_thin_objects.cpp checks the CPU copy).
++static const int kThinW=1920,kThinH=1080;
++static const uint kThinGapStep=2u;
++static const float2 kThinDir[16]={
++    float2(1.0f,0.0f),float2(0.92387953f,0.38268343f),float2(0.70710678f,0.70710678f),float2(0.38268343f,0.92387953f),
++    float2(0.0f,1.0f),float2(-0.38268343f,0.92387953f),float2(-0.70710678f,0.70710678f),float2(-0.92387953f,0.38268343f),
++    float2(-1.0f,0.0f),float2(-0.92387953f,-0.38268343f),float2(-0.70710678f,-0.70710678f),float2(-0.38268343f,-0.92387953f),
++    float2(0.0f,-1.0f),float2(0.38268343f,-0.92387953f),float2(0.70710678f,-0.70710678f),float2(0.92387953f,-0.38268343f)};
++bool thinInside(int2 q){return q.x>=0&&q.y>=0&&q.x<kThinW&&q.y<kThinH;}
++// Callers pass only samples inside the picture.
++uint thinAt(int2 q){return (uint(q.y)*1920u+uint(q.x))*20u;}
++uint thinDepth(int2 q){return Decoded.Load(thinAt(q)+8u);}
++float2 thinMotion(int2 q){return asfloat(Decoded.Load2(thinAt(q)));}
++// Gap closing for the sample at p with depth code `own`. True: `from` is the sample to copy, `depth` its depth code.
++bool thinCloseGap(int2 p,uint own,out int2 from,out uint depth){
++    const int2 side[4]={int2(1,0),int2(0,1),int2(1,1),int2(1,-1)};
++    bool found=false;uint bestFar=0u;
++    from=p;depth=own;
++    [unroll] for(int k=0;k<4;++k){
++        int2 a=p-side[k],b=p+side[k];
++        if(thinInside(a)&&thinInside(b)){
++            uint da=thinDepth(a),db=thinDepth(b);
++            uint farther=min(da,db);
++            if(farther>own+kThinGapStep&&(!found||farther>bestFar)){
++                found=true;bestFar=farther;
++                if(db>da){from=b;depth=db;}else{from=a;depth=da;}
++            }
++        }
++    }
++    return found;
++}
++// The closest sample with depth within `reach` pixels of p (reach 1, 2 or 4).
++bool thinNearestInDisc(int2 p,int reach,out int2 from,out uint depth){
++    bool found=false;int best=0;
++    from=p;depth=0u;
++    [loop] for(int dy=-reach;dy<=reach;++dy){
++        [loop] for(int dx=-reach;dx<=reach;++dx){
++            int away=dx*dx+dy*dy;   // squared distance
++            int2 q=p+int2(dx,dy);
++            if(away<=reach*reach&&thinInside(q)){
++                uint z=thinDepth(q);
++                if(z>0u&&(!found||away<best||(away==best&&z>depth))){
++                    found=true;best=away;from=q;depth=z;
++                }
++            }
++        }
++    }
++    return found;
++}
++// The closest sample with depth that moves fast enough against the sky sample at p (its motion: `own`) to count.
++bool thinNearestBySpeed(int2 p,float2 own,out int2 from,out uint depth){
++    bool found=false;
++    from=p;depth=0u;
++    [loop] for(int s=1;s<=12&&!found;++s){
++        [loop] for(int k=0;k<16;++k){
++            float2 d=kThinDir[k];
++            int2 q=p+int2(floor(d*float(s)+0.5f));
++            if(thinInside(q)){
++                uint z=thinDepth(q);
++                // depth is 0 until a sample of this distance counts; after that only a nearer one replaces it.
++                if(z>depth){
++                    bool counts=float(s)<=1.5f;
++                    if(!counts){
++                        float2 along=(thinMotion(q)-own)*d;
++                        counts=float(s)<=1.0f+0.2f*abs(along.x+along.y)*0.75f;
++                    }
++                    if(counts){found=true;from=q;depth=z;}
++                }
++            }
++        }
++    }
++    return found;
++}
++// The near-sky rule of 30 Nov, as it was tried then (sky reach 5).
++// Limit the alternative to sky bordering a nearby surface. Distant actors and open sky keep their own vectors.
++bool thinNearForeground(uint2 pixel, float2 gameMotion) {
++    const float radius=clamp(0.75f*length(gameMotion),2.0f,96.0f);
++    const int2 dir[8]={int2(1,0),int2(0,1),int2(-1,0),int2(0,-1),
++                       int2(1,1),int2(-1,1),int2(1,-1),int2(-1,-1)};
++    [loop] for (int ring=1;ring<=3;++ring) {
++        [unroll] for (int k=0;k<8;++k) {
++            float offset=radius*ring/3.0f*(k>=4?0.70710678f:1.0f);
++            uint2 q=(uint2)clamp(round(float2(pixel)+float2(dir[k])*offset),float2(0,0),float2(1919,1079));
++            // 128 is reversed depth 1/128 in the receiver's eight-bit depth encoding.
++            if (Decoded.Load((q.y*1920u+q.x)*20u+8u)>=128u) return true;
++        }
++    }
++    return false;
++}
++// On entry mv and depth are the decoded motion and depth code of the sample at p; on return, what to write for it.
++void thinApply(int2 p,uint mode,inout float2 mv,inout uint depth){
++    const float2 ownMotion=mv;
++    int2 from=p;uint z=depth;
++    // Nested, not joined with &&: before HLSL 2021 both sides of && are always worked out.
++    if((mode&1u)!=0u){
++        if(thinCloseGap(p,depth,from,z)){mv=thinMotion(from);depth=z;}
++    }
++    const uint reach=(mode>>1u)&7u;
++    // z is 0 only for a far-plane sample that gap closing left alone.
++    if(z==0u&&reach>=1u&&reach<=5u){
++        if(reach==5u){
++            if(thinNearForeground(uint2(p),ownMotion))mv=float2(0.0f,0.0f);
++        }else{
++            bool hit=false;
++            if(reach==4u)hit=thinNearestBySpeed(p,ownMotion,from,z);
++            else hit=thinNearestInDisc(p,reach==3u?4:int(reach),from,z);
++            if(hit){
++                mv=thinMotion(from);
++                if((mode&16u)!=0u)depth=z;
++            }
++        }
++    }
++}
 +[numthreads(8,8,1)]
 +void main(uint3 id:SV_DispatchThreadID){
 +    if(id.x>=Width||id.y>=Height)return;
 +    uint x=min(1919u,id.x*1920u/Width),y=min(1079u,id.y*1080u/Height);
 +    uint at=(y*1920u+x)*20u;
 +    float2 mv=asfloat(Decoded.Load2(at));
++    uint depthCode=Decoded.Load(at+8u);
++    if(ThinMode!=0u)thinApply(int2(x,y),ThinMode,mv,depthCode);
 +    Motion[id.xy]=ZeroMotion?float2(0,0):mv;
-+    Depth[id.xy]=1.0f-f16tof32(Decoded.Load(at+8u)<<6u);
++    Depth[id.xy]=1.0f-f16tof32(depthCode<<6u);
 +}
 diff --git a/shaders/ExtGuideSecondSlotPacket.hlsl b/shaders/ExtGuideSecondSlotPacket.hlsl
 new file mode 100644
@@ -2989,8 +3642,83 @@ index 0000000000000000000000000000000000000000..760043bc5dc228a06b0701c5dfcd6b5a
 +[numthreads(8,8,1)] void scan(uint3 g:SV_GroupID,uint lane:SV_GroupIndex){p_scan(g.x,lane,FrameLo,FrameHi,Flags);}
 +[numthreads(8,8,1)] void copyTiles(uint3 g:SV_GroupID,uint lane:SV_GroupIndex){p_copy(g.y*120u+g.x,lane);}
 +[numthreads(8,8,1)] void headerCrc(uint lane:SV_GroupIndex){p_crc(lane,FrameLo,FrameHi);}
+diff --git a/shaders/PushOverlay.hlsl b/shaders/PushOverlay.hlsl
+index 2d178daab8769b217d3a65003c1def0ff66566e5..7015f11fd80f9be21caf2e7cbd1d8de2501e5cc0 100644
+--- a/shaders/PushOverlay.hlsl
++++ b/shaders/PushOverlay.hlsl
+@@ -7,7 +7,9 @@
+ //   1 decide   t0 the blocks                                  u0 one texel: 1 when the zone moves
+ //   2 count    t0 this real frame, t1 that texel, t2 blocks   u0 the counts, four kinds a pixel (read and written)
+ //   3 judge    t0 the counts, t1 the memory before            u0 1 where a bar is accepted, u1 the memory after
+-//   4 mask     t0 the accepted bars                           u0 the mask: the bars, a few pixels round them, and the inside of a small closed shape
++//   4 mask     t0 the accepted bars, t2 the external mask      u0 the mask: the bars, a few pixels round them, and the inside of a small closed shape
++//              (ext-guide, SubtitleHold::setExternalMask: screen text found by other means, at its own size; externalMode 0 not
++//              used, 1 added to the bars, 2 the mask alone. With 0 this step is the rule of SubtitleHoldRule.h unchanged.)
+ // Everything but the two frames is the size of the zone and addressed in the zone's own pixels. (The fill is
+ // PushOverlayFill.hlsl: it writes a frame, and a texture of a frame's format is only ever written here, never read
+ // back through the same view.)
+@@ -23,7 +25,8 @@ cbuffer Constants : register(b0) {
+     uint grow, reach, blocks, hole;
+     // PushFPS Subtitle Hold: a zone may be a rectangle. zoneSize and blocks are its width, these its height
+     // (for the crosshair's square, zoneHeight = zoneSize and blocksY = blocks).
+-    uint zoneHeight, blocksY, pad0, pad1;
++    // ext-guide: the external mask of the mask step (t2): 0 not used, 1 or 2; its size as width | height << 16.
++    uint zoneHeight, blocksY, externalMode, externalSize;
+ };
+ static const float kContrast = 0.10;
+ static const float kMoveRatio = 2.0;
+@@ -155,25 +158,32 @@ void main(uint3 id : SV_DispatchThreadID) {
+     }
+     {                                       // stage 4, the mask: the accepted bars and a few pixels round them
+         bool any = false;
+-        const int g = min(int(grow), kMaxGrow);
+-        [loop] for (int j = -g; j <= g; ++j)
+-            [loop] for (int i = -g; i <= g; ++i) {
+-                const int2 q = p + int2(i, j);
+-                if (i * i + j * j <= g * g + 1 && inZone(q) && texA[q].x > 0.5) any = true;
+-            }
+-        if (!any) {                         // inside a small closed shape: an accepted bar near on all four sides
+-            static const int2 dirs[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
+-            const int h = min(int(hole), kMaxHole);
+-            bool all = true;
+-            [loop] for (int n = 0; n < 4; ++n) {
+-                bool hit = false;
+-                [loop] for (int k = 1; k <= h; ++k) {
+-                    const int2 q = p + dirs[n] * k;
+-                    if (inZone(q) && texA[q].x > 0.5) { hit = true; break; }
++        if (externalMode != 2) {            // mode 2: the external mask alone decides
++            const int g = min(int(grow), kMaxGrow);
++            [loop] for (int j = -g; j <= g; ++j)
++                [loop] for (int i = -g; i <= g; ++i) {
++                    const int2 q = p + int2(i, j);
++                    if (i * i + j * j <= g * g + 1 && inZone(q) && texA[q].x > 0.5) any = true;
++                }
++            if (!any) {                     // inside a small closed shape: an accepted bar near on all four sides
++                static const int2 dirs[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
++                const int h = min(int(hole), kMaxHole);
++                bool all = true;
++                [loop] for (int n = 0; n < 4; ++n) {
++                    bool hit = false;
++                    [loop] for (int k = 1; k <= h; ++k) {
++                        const int2 q = p + dirs[n] * k;
++                        if (inZone(q) && texA[q].x > 0.5) { hit = true; break; }
++                    }
++                    if (!hit) { all = false; break; }
+                 }
+-                if (!hit) { all = false; break; }
++                any = all;
+             }
+-            any = all;
++        }
++        if (externalMode != 0) {            // the external mask's pixel under this zone pixel (zone -> mask size, whole pixels)
++            const uint2 size = uint2(externalSize & 0xFFFFu, externalSize >> 16);
++            const uint2 e = min(uint2(p) * size / uint2(zoneSize, zoneHeight), size - 1);
++            if (texC[e].x > 0.5) any = true;
+         }
+         outA[p] = float4(any ? 1 : 0, 0, 0, 0);
+         return;
 diff --git a/src/engine/EngineController.cpp b/src/engine/EngineController.cpp
-index 9c11b454d2f27244119b31bd2a0e8c57d5ae045b..216e3c171327ac77ab12777079ae54c997fc26e3 100644
+index 9c11b454d2f27244119b31bd2a0e8c57d5ae045b..c4e7f43d14fa5fadb0a5bdf110801f409eaf5f2b 100644
 --- a/src/engine/EngineController.cpp
 +++ b/src/engine/EngineController.cpp
 @@ -42,6 +42,9 @@
@@ -3003,7 +3731,20 @@ index 9c11b454d2f27244119b31bd2a0e8c57d5ae045b..216e3c171327ac77ab12777079ae54c9
  #include "veyra/pipeline/EnhanceGraph.h"
  #include "veyra/pipeline/ResetCoordinator.h"
  #include "veyra/gfx/XessMfgUnlock.h"
-@@ -1574,6 +1577,19 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -1332,6 +1335,12 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+             std::wstring startupWarning;
+             constexpr auto startupFailedText=L"增强初始化失败，继续播放原画。详细原因见日志";
+             unsigned startupFailures=0;
++            // ext-guide: extguide.ini next to the exe. textmask is read once here, before the first graph of this run is set up,
++            // so that graph already switches the subtitle protection on for the text mask; the reload below follows changes.
++            // Only a capture card carries the game's data; any other source never gets the subtitle protection switched on, and
++            // with enable=0 the app is stock.
++            const std::wstring egIni=[]{wchar_t p[MAX_PATH]{};GetModuleFileNameW(nullptr,p,MAX_PATH);std::wstring s(p);return s.substr(0,s.find_last_of(L"\\/")+1)+L"extguide.ini";}();
++            {const auto s=extguide::Settings::load(egIni);extguide::textMaskFlag().store(physicalCapture&&s.enable&&s.textMaskOn(),std::memory_order_relaxed);}
+             bool previewInitialized=false;
+             if(captureStarting){
+                 const bool finalHdr=gd.hdrOutput;
+@@ -1574,6 +1583,18 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
              ProviderSubmissionCounter xessSubmissions;
              double playbackSpeedLastPts=0;Clock::time_point playbackSpeedLastWall{};
              CaptureHalfRate captureSampler;
@@ -3011,35 +3752,34 @@ index 9c11b454d2f27244119b31bd2a0e8c57d5ae045b..216e3c171327ac77ab12777079ae54c9
 +            extguide::Decider egDecider;extguide::FortyGate eg40Gate;extguide::Pairing egPair;extguide::CounterTrack egTrack;extguide::V2Gate egGate;extguide::Recorder egRec;   // format v2: frame counter (new / repeated / lost data pictures); header rule
 +            extguide::Settings egSet;int64_t egNextPoll=0,egNextLog=0;bool egWasActive=false;
 +            bool egSizeOff=false;int64_t egSizeOffAt=0;   // latched: data pictures arrived scaled (wrong console output size); heartbeat off for this run
-+            extguide::RealFrameCadence egCadence;extguide::FreezeTimer egFreeze;int64_t egNextFz=0;uint64_t egFzLogged=0;bool egAfterFreeze=false;   // screen time without a new game picture, data on or off; the next processed picture follows a freeze
++            extguide::RealFrameCadence egCadence;extguide::RepeatedData egRepeat;uint64_t egSameData=0;extguide::FreezeTimer egFreeze;int64_t egNextFz=0;uint64_t egFzLogged=0;bool egAfterFreeze=false;   // screen time without a new game picture, data on or off; the next processed picture follows a freeze
 +            uint64_t egCamOk=0,egCamPoor=0;float egCamFov=0,egCamRes=0;   // camera worked out from the data picture: used / refused
 +            bool egWasCovered=false;uint64_t egRescuesLogged=0;int egCoveredRun=0;   // covered data / hold limit
 +            extguide::SlotCounter egSlots;uint64_t egGreyShown=0;int64_t egLastGreyLog=0;   // slot grid that follows the timestamps; grey pictures shown (not leaks)
 +            uint64_t egHidden=0;int64_t egNextHiddenLog=0;   // data pictures kept off the screen by their header alone (data not in use, or not taken for data)
 +            uint64_t egDrops=0,egDecoded=0,egPictures=0,egGuided=0,egStatic=0,egShownDataish=0;int64_t egLastLeakLog=0;double egDsMin=1e9,egDsMax=0;uint64_t egFlatLogged=0;std::array<uint64_t,4> egWins{};std::array<double,4> egLastErr{-1,-1,-1,-1};
-+            const std::wstring egIni=[]{wchar_t p[MAX_PATH]{};GetModuleFileNameW(nullptr,p,MAX_PATH);std::wstring s(p);return s.substr(0,s.find_last_of(L"\\/")+1)+L"extguide.ini";}();
 +            // Safety: dead-man heartbeat to the PS5 helper while capture is live; no extguide-heartbeat.cfg = no beats = data off.
 +            extguide::Heartbeat egHb(egIni.substr(0,egIni.find_last_of(L"\\/")+1),[](const std::string& m){veyra::log::info("extguide-hb",m);});int64_t egLastData=INT64_MIN/2;
              CapturePreviewClock capturePreviewClock;
              // Auto removal follows picture changes and keeps content timestamps.
              // Both half-rate variants sample before the graph and align to
-@@ -3267,7 +3283,100 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -3267,7 +3288,106 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                  const bool cadenceBoundary=presentationGenerationResetRequired(reset,pkt.flags);
                  if(cadenceBoundary)captureSampler.reset();
                  const int64_t samplePts100ns=captureClockCorrected?pkt.pts.to100ns():driverPts100ns;
 -                if(dedupActive&&!rereadCached&&!pkt.pts.isUnknown()){
 +                // ext-guide. A data picture (confident, or on the data beat: a toast-covered one) never reaches the
 +                // sampler or the graph; while the beat runs the game pictures are already 30, so the 60->30 sampler is bypassed.
-+                std::shared_ptr<const extguide::Guidance> egGuidance;bool egBeatActive=false,egStaticNow=false;
++                std::shared_ptr<const extguide::Guidance> egGuidance;std::shared_ptr<const extguide::UiMask> egUiMask;bool egBeatActive=false,egStaticNow=false;
 +                if(physicalCapture&&!rereadCached){
 +                    // The heartbeat lives only while this app can and will drop the data pictures: reader on, capture format readable.
 +                    // ... and never again in this run once the data pictures arrived scaled (the console's output size is not the
 +                    // profile's): the console turns the data off, and the user is told why.
 +                    const int64_t egNow=host100ns();if(egSet.enable&&extguide::readableFlag().load(std::memory_order_relaxed)&&!egSizeOff)egHb.live();
 +                    if(egNow>=egNextPoll){egNextPoll=egNow+10000000;const auto s=extguide::Settings::load(egIni);extguide::fortyFlag().store(s.refreshes==3,std::memory_order_relaxed);
-+                        if(!(s==egSet))veyra::log::info("extguide",std::format("settings enable={} offset={} zero={} selfcheck={} dump={} camfit={} fzskip={} lag={}",s.enable,s.offset,s.zero,s.selfcheck,s.dump,s.camfit,s.fzskip,s.lag<0?std::string("auto"):std::to_string(s.lag)));
++                        if(!(s==egSet))veyra::log::info("extguide",std::format("settings enable={} offset={} zero={} selfcheck={} dump={} camfit={} fzskip={} lag={} textmask={} thin={}",s.enable,s.offset,s.zero,s.selfcheck,s.dump,s.camfit,s.fzskip,s.lag<0?std::string("auto"):std::to_string(s.lag),s.enable&&s.textMaskOn()?"on":"off",s.thin));
 +                        if(s.dump>0&&s.dump!=egSet.dump){extguide::dumpLeft()=s.dump;veyra::log::info("extguide",std::format("dump of the next {} samples to extguide-dump",s.dump));}
-+                        egSet=s;extguide::enabledFlag()=s.enable;extguide::camFitFlag()=s.camfit!=0;extguide::lagSetting()=s.lag;egPair.offset=s.offset;egCadence.configure(unsigned(s.refreshes));}
++                        egSet=s;extguide::enabledFlag()=s.enable;extguide::camFitFlag()=s.camfit!=0;extguide::textMaskFlag()=s.enable&&s.textMaskOn();extguide::thinFlag()=unsigned(s.thin);extguide::lagSetting()=s.lag;egPair.offset=s.offset;egCadence.configure(unsigned(s.refreshes));}
 +                    // A data picture never reaches the screen: its header alone keeps it off, with the data in use or not
 +                    // (enable=0 only stops the use; the console may send on for a few seconds until the heartbeat stops it).
 +                    const auto* egAny=pipeline::captureUploadFrame(frame);
@@ -3051,7 +3791,7 @@ index 9c11b454d2f27244119b31bd2a0e8c57d5ae045b..216e3c171327ac77ab12777079ae54c9
 +                    if(egUp){
 +                        // slot from the driver timestamp (as the offline tests do): a capture frame lost before the callback cannot flip the parity
 +                        // counted on a grid that follows the timestamps (ExtGuideDecider.h SlotCounter): the nominal-period quotient drifted one slot every ~694 s
-+                        if(pkt.flags&static_cast<pipeline::FrameFlags>(pipeline::FrameFlagBits::Discontinuity)){eg40Gate.reset();egPair.reset();egTrack.reset();egCadence.reset();}
++                        if(pkt.flags&static_cast<pipeline::FrameFlags>(pipeline::FrameFlagBits::Discontinuity)){eg40Gate.reset();egPair.reset();egTrack.reset();egCadence.reset();egRepeat.reset();}
 +                        const uint64_t egSlot=egSlots.next(driverPts100ns,capturePeriod);
 +                        const bool egMode40=egSet.refreshes==3;
 +                        const bool egDeciderDrop=egMode40?eg40Gate.drop(int64_t(egSlot),egUp->eg40Part,egUp->egV2Counter,egUp->egData||egUp->egDataLike):(egUp->egFeat?egDecider.drop(*egUp->egFeat,int64_t(egSlot)):false);
@@ -3091,7 +3831,7 @@ index 9c11b454d2f27244119b31bd2a0e8c57d5ae045b..216e3c171327ac77ab12777079ae54c9
 +                            static FILE* egDec=nullptr;if(!egDec){std::wstring d=egIni.substr(0,egIni.find_last_of(L"\\/")+1)+L"extguide-dump";CreateDirectoryW(d.c_str(),nullptr);_wfopen_s(&egDec,(d+L"\\decisions.txt").c_str(),L"a");}
 +                            if(egDec){fprintf(egDec,"%lld %c slot=%llu beat=%d gf=%.3f sd=%.1f\n",(long long)egUp->egDumpId,egIsData?'H':'S',(unsigned long long)egSlot,int(egBeatActive),egUp->egFeat?egUp->egFeat->gf:-1.0,egUp->egFeat?egUp->egFeat->sd:-1.0);fflush(egDec);}
 +                        }
-+                        if(egBeatActive!=egWasActive){egWasActive=egBeatActive;egPair.reset();egTrack.reset();egCadence.reset();if(!egBeatActive)egReport("data beat lost");veyra::log::info("extguide",std::format("data beat {} at source={}",egBeatActive?"ON":"OFF",pkt.sequence));}
++                        if(egBeatActive!=egWasActive){egWasActive=egBeatActive;egPair.reset();egTrack.reset();egCadence.reset();egRepeat.reset();if(!egBeatActive)egReport("data beat lost");veyra::log::info("extguide",std::format("data beat {} at source={}",egBeatActive?"ON":"OFF",pkt.sequence));}
 +                        if(egIsData){
 +                            ++egDrops;const bool egFresh=!egUp->egV2||egTrack.onData(egUp->egV2Counter,egNow);   // format v2: a repeated data picture is not a new one
 +                            if(egUp->egData&&egUp->egGuidance&&egFresh){++egDecoded;if(!egMode40)egPair.onData(egUp->egGuidance,egUp->egV2Lead);}
@@ -3105,27 +3845,33 @@ index 9c11b454d2f27244119b31bd2a0e8c57d5ae045b..216e3c171327ac77ab12777079ae54c9
 +                            veyra::log::info("extguide-fz",std::format("no new game picture for {} refreshes ({:.0f} ms) while the picture was moving, at source={} (usual: every {}; data {})",egHold,double(egHold)*double(capturePeriod)/10000.0,pkt.sequence,egFreeze.usual(),egBeatActive?"on":"off"));}
 +                        if(egBeatActive){
 +                            ++egPictures;egGuidance=egMode40?(egUp->eg40Aligned?egUp->eg40PictureGuidance:nullptr):egPair.onPicture(true,egUp->egThumb);egGuided+=egGuidance!=nullptr;
++                            if(egMode40&&egUp->eg40Aligned)egUiMask=egUp->egUiMask;   // the screen text found with this picture's data (textmask)
 +                            if(egSet.selfcheck&&egGuidance&&!egMode40){const auto e=egPair.check(8);
 +                                if(e[1]>=0&&e[2]>=0&&e[3]>=0){egLastErr=e;++egWins[size_t(e[1]<=e[2]&&e[1]<=e[3]?1:e[2]<=e[3]?2:3)];}}
-+                            // Trust check: a static field (no sample moving >= 0.5 px: paused world behind the menus)
-+                            // says nothing about the picture -> no game guidance; DLSS uses Veyra's own flow (scale fixed) for this frame.
-+                            if(egGuidance&&egGuidance->moving<64){++egStatic;egGuidance=nullptr;egStaticNow=true;}
++                            // Trust check: a field with no motion at all (a paused world behind the menus) says nothing about the
++                            // picture -> no game guidance; DLSS uses Veyra's own flow (scale fixed) for this frame. Small motion is
++                            // not "no motion": a live picture seen from a camera at rest carries a fraction of a pixel in every
++                            // sample and keeps the game's data, so the source of the motion does not change from picture to picture.
++                            // The same holds while the game draws no new 3D picture (its depth repeats: a pause menu opened
++                            // while moving, the paused 3D map): what it sends as motion does not belong to the picture on screen.
++                            const bool egSame=egRepeat.onPicture(egGuidance);egSameData+=egSame;
++                            if(egGuidance&&(egSame||extguide::frozenWorld(*egGuidance))){++egStatic;egGuidance=nullptr;egStaticNow=true;}
 +                            if(egGuidance){if(egGuidance->camOk)++egCamOk;else ++egCamPoor;egCamFov=egGuidance->camFov;egCamRes=egGuidance->camResidual;}
 +                            pkt.duration={capturePeriod*egCadence.onPicture(egSlot),10000000};
 +                        }
 +                    }
 +                    if(egNow>=egNextLog&&(egDrops||egBeatActive)){egNextLog=egNow+20000000;
-+                        veyra::log::info("extguide",std::format("beat={} held={} dropped={} decoded={} pictures={} guided={} static={} monoShown={} flatShown={} slips={} shownDataish={} dataSpread={:.0f}-{:.0f} offset={} zero={} selfcheck wins o1={} o2={} o3={} last err none={:.2f} o1={:.2f} o2={:.2f} o3={:.2f} covered={} coveredShown={} rescues={} maxHold={} greyShown={} v2new={} v2repeats={} v2lost={} v2late={} v2stale={} camok={} campoor={} camfov={:.1f} camres={:.2f} sizeheld={}",
-+                            egBeatActive,egDecider.holds(),egDrops,egDecoded,egPictures,egGuided,egStatic,egDecider.monoShown(),egDecider.flatShown(),egDecider.slips(),egShownDataish,egDsMin>1e8?0.0:egDsMin,egDsMax,egSet.refreshes==3?egSet.offset:egPair.effectiveOffset(),egSet.zero,egWins[1],egWins[2],egWins[3],egLastErr[0],egLastErr[1],egLastErr[2],egLastErr[3],egDecider.covered(),egDecider.coveredShown(),egDecider.rescues(),egDecider.takeMaxHold(),egGreyShown,egTrack.fresh(),egTrack.repeats(),egTrack.lost(),egGate.lateShown,egTrack.stale(),egCamOk,egCamPoor,egCamFov,egCamRes,egGate.mismatchHeld));egDsMin=1e9;egDsMax=0;}   // data-slot spread: per 2-s window
++                        veyra::log::info("extguide",std::format("beat={} held={} dropped={} decoded={} pictures={} guided={} static={} monoShown={} flatShown={} slips={} shownDataish={} dataSpread={:.0f}-{:.0f} offset={} zero={} selfcheck wins o1={} o2={} o3={} last err none={:.2f} o1={:.2f} o2={:.2f} o3={:.2f} covered={} coveredShown={} rescues={} maxHold={} greyShown={} v2new={} v2repeats={} v2lost={} v2late={} v2stale={} camok={} campoor={} camfov={:.1f} camres={:.2f} sizeheld={} samedata={}",
++                            egBeatActive,egDecider.holds(),egDrops,egDecoded,egPictures,egGuided,egStatic,egDecider.monoShown(),egDecider.flatShown(),egDecider.slips(),egShownDataish,egDsMin>1e8?0.0:egDsMin,egDsMax,egSet.refreshes==3?egSet.offset:egPair.effectiveOffset(),egSet.zero,egWins[1],egWins[2],egWins[3],egLastErr[0],egLastErr[1],egLastErr[2],egLastErr[3],egDecider.covered(),egDecider.coveredShown(),egDecider.rescues(),egDecider.takeMaxHold(),egGreyShown,egTrack.fresh(),egTrack.repeats(),egTrack.lost(),egGate.lateShown,egTrack.stale(),egCamOk,egCamPoor,egCamFov,egCamRes,egGate.mismatchHeld,egSameData));egDsMin=1e9;egDsMax=0;}   // data-slot spread: per 2-s window
 +                    // freeze timer: one line per 2 s while holds are being measured (the picture is moving); counters run on, 'longest' is per line
 +                    if(egNow>=egNextFz){egNextFz=egNow+20000000;if(egFreeze.moving()!=egFzLogged){egFzLogged=egFreeze.moving();
-+                        veyra::log::info("extguide-fz",std::format("moving={} late={} long={} extra={} longest={} usual={} data={} skipped={}",egFreeze.moving(),egFreeze.late(),egFreeze.longHolds(),egFreeze.extra(),egFreeze.takeLongest(),egFreeze.usual(),egBeatActive?"on":"off",graph?graph->egFreezeResets():0));}}
++                        veyra::log::info("extguide-fz",std::format("moving={} late={} long={} extra={} longest={} usual={} data={} skipped={} returns={}",egFreeze.moving(),egFreeze.late(),egFreeze.longHolds(),egFreeze.extra(),egFreeze.takeLongest(),egFreeze.usual(),egBeatActive?"on":"off",graph?graph->egFreezeResets():0,graph?graph->egReturnResets():0));}}
 +                }
 +                if(dedupActive&&!rereadCached&&!pkt.pts.isUnknown()&&!egBeatActive){
                      const auto interval=capturePeriod;
                      pipeline::PictureReference::Result picture;
                      const auto compareStart=Clock::now();
-@@ -3309,7 +3418,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -3309,7 +3429,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                      pacingLastPts=contentPts;pacingHaveLast=true;
                      pkt.pts={contentPts,10000000};
                      if(contentInterval>0)pkt.duration={contentInterval,10000000};
@@ -3134,11 +3880,13 @@ index 9c11b454d2f27244119b31bd2a0e8c57d5ae045b..216e3c171327ac77ab12777079ae54c9
                      const auto interval=capturePeriod;
                      const auto* upload=pipeline::captureUploadFrame(frame);
                      const uint64_t* picture=upload&&upload->pictureValid?&upload->pictureId:nullptr;
-@@ -3822,6 +3931,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -3822,6 +3942,9 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                      {OnExit processingDone{[&]{processingGraph=false;}};
                      // The first checkpoint: a frame due before the graph's first one.
                      if(!historyReset)presentDuringProcess();
 +                    graph->egSetGuidance(egGuidance,egSet.zero,egSet.flowfix!=0,egStaticNow,egAfterFreeze);egAfterFreeze=false;
++                    // textmask: none when the engine kept this picture's data back (static or repeated), as the capture side did.
++                    graph->egSetUiMask(egGuidance?egUiMask:std::shared_ptr<const extguide::UiMask>{});
                      processed=!injectedReject&&graph->process(frame,pts,historyReset,out,pkt.sequence,&pkt.colorInfo,&pkt.hardwareSurface,comparisonMode_!=0,admitFg,previewFgMultiplier,(paused_||isImage)&&transaction,presentDuringProcess,pkt.doviEl,&pkt.doviP7);}
                      presenter->endReflex(currentReflexFrame);
                      processSlotWaitMs=ring.cpuWaitMilliseconds()-processWaitMsBase;
@@ -3217,7 +3965,7 @@ index 4c015bcacea7740d3b3ecafdca71a101054740dd..ec4cce79b1fa142620d80e0234040543
      if (desc.reset) {
          ++resetCount_;
 diff --git a/src/pipeline/EnhanceGraph.cpp b/src/pipeline/EnhanceGraph.cpp
-index 01cbc8d65a23f32a810c0f36302a4e86616af502..49df8a07d8ca47cc10e74a3a7d5a9771fc1916ae 100644
+index 01cbc8d65a23f32a810c0f36302a4e86616af502..d61bbc1e4a0ae4d008dd94505e3ff5399ef6ff56 100644
 --- a/src/pipeline/EnhanceGraph.cpp
 +++ b/src/pipeline/EnhanceGraph.cpp
 @@ -770,6 +770,11 @@ bool EnhanceGraph::dispatchSlotPasses(ID3D12GraphicsCommandList* list,const std:
@@ -3254,7 +4002,49 @@ index 01cbc8d65a23f32a810c0f36302a4e86616af502..49df8a07d8ca47cc10e74a3a7d5a9771
      if(desc.srMotionProbe){
          const auto d=desc.srMotionProbe->GetDesc();ComPtr<ID3D12Device> device;
          if(!desc.enableSr||desc.noFeatures||desc.noNgx||d.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D||d.Width!=desc.workWidth||d.Height!=desc.workHeight||d.Format!=DXGI_FORMAT_R16G16_FLOAT||d.DepthOrArraySize!=1||d.MipLevels!=1||d.SampleDesc.Count!=1||(d.Flags&D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE)||FAILED(desc.srMotionProbe->GetDevice(IID_PPV_ARGS(&device)))||device.Get()!=context_.device()){
-@@ -2327,6 +2344,7 @@ bool EnhanceGraph::initNgxFeatures(const std::atomic<bool>* rdna3StartupCancel)
+@@ -909,6 +926,13 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc, const std::atomic<bo
+         desc.frameGenerationBackend != engine::FrameGenerationBackend::XeSS &&
+         (!desc.noNgx || engine::fsrFrameGeneration(desc.frameGenerationBackend)||desc.frameGenerationBackend==engine::FrameGenerationBackend::Vfg||desc.frameGenerationBackend==engine::FrameGenerationBackend::Anr||
+          desc.frameGenerationBackend==engine::FrameGenerationBackend::AmdFrc||desc.frameGenerationBackend==engine::FrameGenerationBackend::Rife);
++    // ext-guide (textmask in extguide.ini, ExtGuideDecider.h): the patch switches the app's subtitle protection on for the
++    // 40 fps mode and feeds it the game-data mask, only while frame generation runs (so the pass is never made without
++    // it). The user's own setting is not changed or saved; applySettings keeps comparing against it. Here is the first
++    // place frame generation is known; nothing above reads the subtitle protection.
++    egTextMask_=extguide::textMaskFlag().load(std::memory_order_relaxed)&&(fgEnabled_||presentSinkFg());
++    subtitleHoldForced_=egTextMask_&&!desc_.subtitleHold;
++    if(egTextMask_){desc_.subtitleHold=true;desc_.subtitleExternalMask=1;}
+     nvofStandalone_ = desc.enableNvofStandalone && !desc.noFeatures;
+     wchar_t refine[4]{};
+     const bool refineDisabled=GetEnvironmentVariableW(L"VEYRA_TEST_FLOW_REFINE",refine,4)&&refine[0]==L'0';
+@@ -1061,9 +1085,25 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc, const std::atomic<bo
+     if(desc_.subtitleHold&&(fgEnabled_||presentSinkFg()||desc_.hudAllEffects)){
+         auto pass=std::make_unique<SubtitleHold>();
+         ID3D12Resource* shared[2]={hudProtect_?hudProtect_->input(0):nullptr,hudProtect_?hudProtect_->input(1):nullptr};
+-        if(pass->initialize(context_.device(),workW_,workH_,outputFormat(),hdr10Output()?2u:desc_.hdrOutput?1u:0u,hudProtect_?shared:nullptr))
+-            subtitleHold_=std::move(pass);
++        if(pass->initialize(context_.device(),workW_,workH_,outputFormat(),hdr10Output()?2u:desc_.hdrOutput?1u:0u,hudProtect_?shared:nullptr)){
++            // ext-guide: screen text found with the game's motion as the pass's external mask. The mask covers the pass's
++            // zone in SOURCE pixels (the finder's box, egUiMaskBox); the shader scales it to the zone.
++            if(desc_.subtitleExternalMask){
++                const auto zone=pass->zone();
++                const uint32_t box[4]={uint32_t(uint64_t(zone.x)*srcW_/workW_),uint32_t(uint64_t(zone.y)*srcH_/workH_),
++                                       uint32_t(uint64_t(zone.w)*srcW_/workW_),uint32_t(uint64_t(zone.h)*srcH_/workH_)};
++                if(egUiMaskUpload_.ensure(context_.device(),box[2],box[3])){
++                    std::copy(box,box+4,egUiMaskBox_);
++                    pass->setExternalMask(egUiMaskUpload_.texture(),box[2],box[3],desc_.subtitleExternalMask);
++                }else veyra::log::warn("subtitle-hold",std::format("no texture for the external mask ({}x{}); the pass finds its own bars only",box[2],box[3]));
++            }
++            // On only for the text mask, the pass without one would act on its own: then it is not kept.
++            if(!subtitleHoldForced_||egUiMaskUpload_.texture())subtitleHold_=std::move(pass);
++        }
+     }
++    // ext-guide: the box the capture thread's finder looks in (0 = no text mask in this graph); process() says it again.
++    {uint32_t x=0,y=0,w=0,h=0;egUiMaskBoxPacked_=egUiMaskBox(x,y,w,h)?(uint64_t(x)|(uint64_t(y)<<16)|(uint64_t(w)<<32)|(uint64_t(h)<<48)):0;}
++    publishUiMaskBox();
+     if (!createResources()) return false;
+     if (!initZeroAndDepthTextures()) return false;
+     if (!initNvof()) { failedBackend_=engine::FailedBackend::OpticalFlow; return false; }
+@@ -2327,6 +2367,7 @@ bool EnhanceGraph::initNgxFeatures(const std::atomic<bool>* rdna3StartupCancel)
          fd.renderWidth = workW_; fd.renderHeight = workH_;
          fd.backbufferFormat = outputFormat();
          fd.lite = dlssgLiteState_==1;
@@ -3262,7 +4052,7 @@ index 01cbc8d65a23f32a810c0f36302a4e86616af502..49df8a07d8ca47cc10e74a3a7d5a9771
          ID3D12GraphicsCommandList* list = ring_->acquire(0, st);
          if (list == nullptr) { failedBackend_=engine::FailedBackend::Infrastructure; return false; }
          failedBackend_=engine::FailedBackend::Fg;
-@@ -2357,6 +2375,7 @@ bool EnhanceGraph::initNgxFeatures(const std::atomic<bool>* rdna3StartupCancel)
+@@ -2357,6 +2398,7 @@ bool EnhanceGraph::initNgxFeatures(const std::atomic<bool>* rdna3StartupCancel)
          fe.backbuffer = videoFrame_[0].Get();
          fe.depth = depthTex_.Get();
          fe.mvecs = nrZeroMotion_.Get();
@@ -3270,7 +4060,35 @@ index 01cbc8d65a23f32a810c0f36302a4e86616af502..49df8a07d8ca47cc10e74a3a7d5a9771
          fe.outputInterpolated = genFrame_[0].Get();
          fe.reset = true;fe.hdr=hdr10Output();
          fe.multiFrameCount=desc_.enableFg?desc_.fgMultiplier-1:1;fe.multiFrameIndex=1;
-@@ -4861,7 +4880,10 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -4842,7 +4884,26 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+         if(!reset&&prevValid_&&useFgFlow)
+             fgMotion=hudProtect_->fixMotion(list,tracker_,gpuTimer_,parity,fgMotion);
+     }
+-    if(subtitleHold_)subtitleHold_->update(list,tracker_,parity,reset||!prevValid_);
++    if(subtitleHold_){
++        // ext-guide: this picture's screen-text mask (zeros when none was handed) goes up on this list before the pass reads it.
++        if(egUiMaskUpload_.texture()){
++            egUiMaskUpload_.record(list,egUiMask_.get());
++            // ext-guide: which mask decides for this picture. A mask counts as handed when it was uploaded (the box's size).
++            //  - on only for the text mask (textmask, the user's own switch off): its own bars or the mask with a mask; nothing
++            //    without one (the zero mask just uploaded, alone: frame generation gets the real picture, nothing is put back);
++            //  - the user's own switch on and textmask: the mask is added when there is one, the pass works as always when not;
++            //  - otherwise as the description says (the replay's own switch).
++            const auto* m=egUiMask_.get();
++            const bool handed=m&&m->w==egUiMaskUpload_.width()&&m->h==egUiMaskUpload_.height()&&m->on.size()==size_t(m->w)*m->h;
++            subtitleHold_->setMaskMode(subtitleHoldForced_?(handed?1u:2u):egTextMask_?(handed?1u:0u):desc_.subtitleExternalMask);
++        }
++        subtitleHold_->update(list,tracker_,parity,reset||!prevValid_);
++    }
++    egUiMask_.reset();   // handed for this process() call only
++    // ext-guide: the graph that processes pictures is the one in use; its box holds again after a graph taken back from
++    // the cache, or after another graph (the start-up picture's, a cached one) was shut down.
++    if(extguide::uiMaskBoxFlag().load(std::memory_order_relaxed)!=egUiMaskBoxPacked_||
++       extguide::uiMaskSourceFlag().load(std::memory_order_relaxed)!=uiMaskSourcePacked())publishUiMaskBox();
+     auto* fgFrame=fgInput(parity);
+     if(presentSinkFg()){
+         // Both the graph and present providers consume current->previous pixels.
+@@ -4861,7 +4922,19 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
      const bool fgBackendAvailable=fgEnabled_&&fgCreated();
      const unsigned fgMultiplier=previewMultiplier&&fgBackendAvailable?std::clamp(previewMultiplier,2u,desc_.fgMultiplier):desc_.fgMultiplier;
      out.fgCandidates=fgBackendAvailable?fgMultiplier-1:0;
@@ -3278,11 +4096,20 @@ index 01cbc8d65a23f32a810c0f36302a4e86616af502..49df8a07d8ca47cc10e74a3a7d5a9771
 +    // ext-guide: after a game freeze the two real pictures are far apart; generating across that jump smears the picture
 +    // (seen in camera swivels). Treat the pair as a restart, as at a scene change: no in-between pictures for it.
 +    const bool egFreezeReset=egAfterFreeze_&&prevValid_&&!reset;egAfterFreeze_=false;egFreezeResets_+=egFreezeReset;
-+    bool resetFg=reset||!prevValid_||fgHistorySkipped_||egFreezeReset;
++    // ext-guide: a pair that gets the game's motion, depth and camera right after a pair that got Veyra's own. DLSS frame
++    // generation still holds the other kind of input from the pair before, and both in-between pictures come out with
++    // the previous picture shrunk toward one point (measured on two recordings: every such return, nowhere else; the
++    // other direction is clean). Treat the pair as a restart, like the pair after a freeze: no in-between pictures for
++    // it, and frame generation starts over from this picture. The real picture is shown on time either way.
++    // "Got the game's data" here means it was handed over. If the GPU upload of it fails, the app switches the game's
++    // data off until the source restarts, so every later pair is of one kind and there is no return to restart.
++    const bool egGuidedPair=egPending_&&desc_.frameGenerationBackend==engine::FrameGenerationBackend::Dlss&&!fsrFgBackend_;
++    const bool egReturnReset=egGuidedPair&&!egPrevGuided_&&prevValid_&&!reset&&!egFreezeReset;egPrevGuided_=egGuidedPair;egReturnResets_+=egReturnReset;
++    bool resetFg=reset||!prevValid_||fgHistorySkipped_||egFreezeReset||egReturnReset;
      const bool historyValid=!resetFg;
      // VEYRA_TEST_VFG_SKIP_RESETS_HISTORY=1 restores the pre-2026-10-10 rule
      // (a VFG pair skipped for budget resets history) for same-EXE A/B runs.
-@@ -5045,7 +5067,8 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -5045,7 +5118,8 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
          tracker_.transition(flist,fgDisable_[parity].Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
          }
          ngx::DlssFgBackend::EvalDesc fe{};
@@ -3292,7 +4119,7 @@ index 01cbc8d65a23f32a810c0f36302a4e86616af502..49df8a07d8ca47cc10e74a3a7d5a9771
          fe.outputInterpolated=genFrame_[generatedSlot].Get(); fe.reset=resetFg;
          fe.outputDisableInterpolation=fgDisable_[parity].Get();
          fe.multiFrameCount=fgCalls;fe.multiFrameIndex=sub;
-@@ -5055,6 +5078,23 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -5055,6 +5129,23 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
          // image truth; keep this conversion at the consumer, not in shared flow.
          fe.mvecScaleX=(haveFlow||desc_.fgMotionProbe)&&desc_.frameGenerationBackend!=engine::FrameGenerationBackend::Anr?-1.0f/static_cast<float>(workW_):1.0f;
          fe.mvecScaleY=(haveFlow||desc_.fgMotionProbe)&&desc_.frameGenerationBackend!=engine::FrameGenerationBackend::Anr?-1.0f/static_cast<float>(workH_):1.0f;
@@ -3308,7 +4135,7 @@ index 01cbc8d65a23f32a810c0f36302a4e86616af502..49df8a07d8ca47cc10e74a3a7d5a9771
 +        fe.camera=fgCamOn_?fgCam_:nullptr;
 +        if(sub==1)egReady_=false;
 +        if(egPending_&&desc_.frameGenerationBackend==engine::FrameGenerationBackend::Dlss&&!fsrFgBackend_){
-+            if(sub==1&&egUpload_.ensure(context_.device(),workW_,workH_))egReady_=egUpload_.record(flist,*egPending_,egZero_);
++            if(sub==1&&egUpload_.ensure(context_.device(),workW_,workH_))egReady_=egUpload_.record(flist,*egPending_,egZero_,extguide::thinFlag().load(std::memory_order_relaxed));
 +            if(egReady_){fe.mvecs=egUpload_.motion();fe.depth=egUpload_.depth();fe.mvecScaleX=fe.mvecScaleY=egUpload_.mvecScale();++egFramesGuided_;
 +                // ... and the camera's move worked out from the same data picture; a poor fit keeps the made-up camera (as before)
 +                fe.camera=egPending_->camOk&&!egZero_?egPending_->cam.data():nullptr;}
@@ -3316,8 +4143,76 @@ index 01cbc8d65a23f32a810c0f36302a4e86616af502..49df8a07d8ca47cc10e74a3a7d5a9771
          if(sub==1)gpuTimer_.mark(flist,GpuStage::FgBatch);
          const auto timingStage=static_cast<GpuStage>(unsigned(GpuStage::Fg1)+sub-1);gpuTimer_.mark(flist,timingStage);
          cpuTrace.mark("fgPrepare");
+@@ -5268,7 +5359,8 @@ bool EnhanceGraph::applySettings(const engine::EnhancementSettings& s){
+     // Output stabiliser: its pass is allocated at build time, so on/off rebuilds; strength and
+     // tolerance are uniforms. Neither used to reach a running graph (field report
+     // 2026-10-01: switching it on mid-play did nothing until something else rebuilt).
+-    if(s.subtitleHold!=desc_.subtitleHold||s.hudAllEffects!=desc_.hudAllEffects||s.exclusion.enabled!=desc_.exclusion.enabled)return false;
++    // ext-guide: the user's own subtitle protection, not the one switched on for the text mask (initialize).
++    if(s.subtitleHold!=(desc_.subtitleHold&&!subtitleHoldForced_)||s.hudAllEffects!=desc_.hudAllEffects||s.exclusion.enabled!=desc_.exclusion.enabled)return false;
+     if(desc_.hudAllEffects&&(s.hudLock!=desc_.hudLock||s.dynamicHud!=desc_.dynamicHud))return false;
+     if((desc_.hudAllEffects||fgEnabled_||presentSinkFg())&&engine::hudProtectRegions(s.hudProtect,s.exclusion)!=
+         engine::hudProtectRegions(desc_.hudProtect,desc_.exclusion))return false;
+@@ -5696,6 +5788,10 @@ void EnhanceGraph::shutdown()
+     proxyTex_.Reset();
+     exclusionPass_={};exclusionScratch_.Reset();
+     subtitleHold_.reset();
++    egUiMaskUpload_.reset();egUiMask_.reset();   // the external mask lives as long as the pass that reads it
++    // ... and the capture thread stops finding text for it, unless another graph's box is in place by now.
++    if(uint64_t mine=egUiMaskBoxPacked_)extguide::uiMaskBoxFlag().compare_exchange_strong(mine,0,std::memory_order_relaxed);
++    egUiMaskBoxPacked_=0;egTextMask_=subtitleHoldForced_=false;
+     hudProtect_.reset();
+     hudLock_.reset();
+     for(auto& r:exclusionVideo_)r.Reset();
+diff --git a/src/pipeline/SubtitleHold.cpp b/src/pipeline/SubtitleHold.cpp
+index 939f1da742304bb29167865cec25c4ef09173177..926d817e492e83839a426cad9d4c16008c1eb129 100644
+--- a/src/pipeline/SubtitleHold.cpp
++++ b/src/pipeline/SubtitleHold.cpp
+@@ -27,8 +27,17 @@ constexpr D3D12_RESOURCE_STATES kWrite = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+ std::string SubtitleHold::describe() const {
+     unsigned writable = 0;
+     for (unsigned i = 0; i < generatedCount_; ++i) writable += writable_[i] ? 1u : 0u;
+-    return std::format("{} {}x{} zone={}x{}+{}+{} shared={} mode={} generated={} writable={}", name_, width_, height_, zone_.w, zone_.h, zone_.x, zone_.y,
+-                       sharesInput_ ? 1 : 0, outputMode_, generatedCount_, writable);
++    return std::format("{} {}x{} zone={}x{}+{}+{} shared={} mode={} generated={} writable={} external={}", name_, width_, height_, zone_.w, zone_.h, zone_.x, zone_.y,
++                       sharesInput_ ? 1 : 0, outputMode_, generatedCount_, writable,
++                       externalMode_ == 0 ? std::string("off") : std::format("{} {}x{}", externalMode_ == 1 ? "bars-or-mask" : "mask-only", externalW_, externalH_));
++}
++
++void SubtitleHold::setExternalMask(ID3D12Resource* texture, uint32_t width, uint32_t height, unsigned mode) {
++    // The shader gets the size as width | height << 16.
++    const bool use = texture && width && height && width <= 0xFFFFu && height <= 0xFFFFu && (mode == 1 || mode == 2);
++    external_ = use ? texture : nullptr;
++    externalW_ = use ? width : 0; externalH_ = use ? height : 0; externalMode_ = maskMode_ = use ? mode : 0;
++    if (use) veyra::log::info(name_, std::format("external mask: {} (the graph may choose the mode per picture)", describe()));
+ }
+ 
+ bool SubtitleHold::initialize(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format, unsigned outputMode,
+@@ -72,10 +81,12 @@ void SubtitleHold::createViews(ID3D12Device* device, DescriptorStager& stager, I
+     for (unsigned i = 0; i < generatedCount_; ++i) generated_[i] = generated[i];
+     for (unsigned parity = 0; parity < 2; ++parity) {
+         ID3D12Resource* const spareRead = mask_[1 - parity].Get();      // the mask of the frame before: no step of this parity writes it
++        // The mask step reads the external mask when there is one (its owner keeps it readable).
++        ID3D12Resource* const externalRead = external_ ? external_ : spareRead;
+         // step:                             0 blocks           1 decide           2 count        3 judge                    4 mask
+         ID3D12Resource* const t0[kStages] = {detection_[parity], blockMoves_.Get(), detection_[parity], state_.Get(), accept_.Get()};
+         ID3D12Resource* const t1[kStages] = {detection_[1 - parity], spareRead, moving_.Get(), memory_[1 - parity].Get(), spareRead};
+-        ID3D12Resource* const t2[kStages] = {spareRead, spareRead, blockMoves_.Get(), spareRead, spareRead};
++        ID3D12Resource* const t2[kStages] = {spareRead, spareRead, blockMoves_.Get(), spareRead, externalRead};
+         ID3D12Resource* const u0[kStages] = {blockMoves_.Get(), moving_.Get(), state_.Get(), accept_.Get(), mask_[parity].Get()};
+         ID3D12Resource* const u1[kStages] = {accept_.Get(), accept_.Get(), accept_.Get(), memory_[parity].Get(), memory_[parity].Get()};
+         const DXGI_FORMAT f0[kStages] = {kFlagFormat, kFlagFormat, kCountFormat, kFlagFormat, kFlagFormat};
+@@ -117,7 +128,7 @@ void SubtitleHold::constants(float* c, unsigned stage, bool reset) const {
+     const uint32_t values[kConstants] = {zone_.x, zone_.y, zone_.w, stage, outputMode_, reset ? 1u : 0u, uint32_t(rule_.flank), uint32_t(rule_.stand),
+                                          uint32_t(rule_.longest), uint32_t(rule_.shortest), uint32_t(rule_.fresh), uint32_t(rule_.memory),
+                                          uint32_t(rule_.grow), uint32_t(rule_.reach), blocks_, uint32_t(rule_.hole),
+-                                         zone_.h, blocksY_, 0u, 0u};
++                                         zone_.h, blocksY_, maskMode_, externalW_ | (externalH_ << 16)};
+     for (UINT i = 0; i < kConstants; ++i) c[i] = std::bit_cast<float>(values[i]);
+ }
+ 
 diff --git a/src/source/CaptureCardSource.cpp b/src/source/CaptureCardSource.cpp
-index 4943466ae4007a6e9e1fae46f76f7fe1546926c6..b41a0508568896453b1daebe8ce94bbe36632ba8 100644
+index 4943466ae4007a6e9e1fae46f76f7fe1546926c6..11c4fa4b6898709dcb712ae05d6980ed93548c00 100644
 --- a/src/source/CaptureCardSource.cpp
 +++ b/src/source/CaptureCardSource.cpp
 @@ -9,6 +9,9 @@
@@ -3347,7 +4242,7 @@ index 4943466ae4007a6e9e1fae46f76f7fe1546926c6..b41a0508568896453b1daebe8ce94bbe
 +};
 +static void egCaptureSample(const CaptureMediaLayout& layout,const uint8_t* data,AVFrame& frame,bool flip,ExtCaptureState& state){
 +    auto* info=pipeline::captureUploadFrame(&frame);if(!info)return;
-+    info->egData=info->egDataLike=false;info->eg40Aligned=false;info->eg40Hold100ns=0;info->eg40Part=0;info->eg40Result=0;info->egV2Lead=0;info->eg40Frame=0;info->eg40PictureGuidance.reset();info->egV2=false;info->egV2Counter=0;info->egGuidance.reset();info->egFeat.reset();info->egDumpId=-1;info->egThumb.reset();info->egHeader=0;
++    info->egData=info->egDataLike=false;info->eg40Aligned=false;info->eg40Hold100ns=0;info->eg40Part=0;info->eg40Result=0;info->egV2Lead=0;info->eg40Frame=0;info->eg40PictureGuidance.reset();info->egUiMask.reset();info->egV2=false;info->egV2Counter=0;info->egGuidance.reset();info->egFeat.reset();info->egDumpId=-1;info->egThumb.reset();info->egHeader=0;
 +    const bool egReadable=!flip&&data&&layout.packing==CapturePacking::P010&&layout.planes==2&&extguide::sizeOk(layout.width,layout.height);
 +    extguide::readableFlag().store(egReadable,std::memory_order_relaxed);   // no heartbeat for a format the reader cannot read
 +    if(!egReadable){state.reset();return;}
@@ -3430,7 +4325,7 @@ index 4943466ae4007a6e9e1fae46f76f7fe1546926c6..b41a0508568896453b1daebe8ce94bbe
      HANDLE deviceLease = nullptr;
      const std::atomic<bool>* cancelled = nullptr;
      std::atomic<bool> deliveryPaused{true};
-@@ -541,6 +624,19 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -541,6 +624,45 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
      // 1-3 ms and used to block tryRead for its whole duration, sweep
      // 2026-09-22 C3), then publishes it by pointer swap.
      AVFrame* stagingFrame=nullptr;bool stagingBusy=false;
@@ -3446,11 +4341,37 @@ index 4943466ae4007a6e9e1fae46f76f7fe1546926c6..b41a0508568896453b1daebe8ce94bbe
 +    int fortyLagNote=-1;   // a change of the remembered lag, logged outside the lock
 +    bool fortyPassedValid=false;uint64_t fortyPassedId=0;   // the picture released last, to recognise its repeat
 +    uint32_t fortyChecked=0,fortyClear=0,fortyEarlier=0,fortyLagChanges=0;std::array<uint32_t,extguide::FortyAlign::kLags> fortyFit{};
++    // textmask (extguide.ini): screen text found with the game's motion (ExtGuideUiMask.h) in each game picture released in
++    // the data-first order, with the data the engine will hand it: none when the game repeats its data or its world stands
++    // still (the engine's own rule, RepeatedData and frozenWorld in ExtGuideDecider.h). fortyTextBox: the box in use, 0 = off.
++    extguide::UiMaskFinder fortyText;extguide::RepeatedData fortyTextRepeat;uint64_t fortyTextBox=0;
++    uint32_t fortyTextPictures=0,fortyTextMarked=0;int64_t fortyTextMaxMicros=0;   // the last second: pictures given a mask, those with marks, the longest finder call
++    // Starts the finder over (a break in the pictures, the box or the setting changed); it takes the box again on the next picture.
++    void resetText(){if(fortyTextBox){fortyText.reset();fortyTextRepeat.reset();fortyTextBox=0;}}
++    // The mask of a game picture released in the data-first order, from its own driver sample `luma` (system memory: the
++    // frame's upload copy is write-combined), with the lock held. Only for a picture of the size the graph's box was made for.
++    void findText(pipeline::CaptureUploadFrame& picture,const uint8_t* luma){
++        const uint64_t box=extguide::uiMaskBoxFlag().load(std::memory_order_acquire);
++        const uint32_t source=extguide::uiMaskSourceFlag().load(std::memory_order_relaxed);
++        const bool on=extguide::textMaskFlag().load(std::memory_order_relaxed)&&box&&luma&&layout.packing==CapturePacking::P010&&
++            layout.planes==2&&!layout.bottomUp&&source==(layout.width|(layout.height<<16));
++        if(!on){resetText();return;}
++        if(box!=fortyTextBox){
++            fortyText.configure(layout.width,layout.height,uint32_t(box&0xFFFF),uint32_t((box>>16)&0xFFFF),uint32_t((box>>32)&0xFFFF),uint32_t((box>>48)&0xFFFF));
++            fortyText.reset();fortyTextRepeat.reset();fortyTextBox=box;
++        }
++        const auto& g=picture.eg40PictureGuidance;
++        const bool paused=g&&(fortyTextRepeat.onPicture(g)||extguide::frozenWorld(*g));
++        const auto start=Clock::now();
++        picture.egUiMask=fortyText.onPicture(reinterpret_cast<const uint16_t*>(luma),layout.stride,g&&!paused?g.get():nullptr);
++        fortyTextMaxMicros=std::max<int64_t>(fortyTextMaxMicros,std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count());
++        ++fortyTextPictures;fortyTextMarked+=fortyText.marked()?1u:0u;
++    }
 +
      // Owner wake event for tryRead callers that prefer an event over a timer
      // (capture latency review item 2).
      HANDLE frameEvent=nullptr;
-@@ -703,7 +799,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -703,7 +825,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
          // A new picture's reference copy runs when this call returns, after the publish below.
          struct CommitAfterPublish{Impl& p;const uint8_t* data;bool& owed;~CommitAfterPublish(){if(owed)commitCaptureSample(p.layout,data,p.pictureReference);}} commitLater{*this,data,commitPicture};
          {std::lock_guard lock(mutex);if(stagingFrame&&!stagingBusy){stagingBusy=true;staged=stagingFrame;}}
@@ -3459,7 +4380,7 @@ index 4943466ae4007a6e9e1fae46f76f7fe1546926c6..b41a0508568896453b1daebe8ce94bbe
          {
              std::lock_guard lock(mutex);
              if(staged)stagingBusy=false;
-@@ -748,7 +844,10 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -748,7 +870,10 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
      }
      const bool uploadFrames=uploadFormat!=AV_PIX_FMT_NONE;
      unsigned uploadBacked=0;
@@ -3471,7 +4392,7 @@ index 4943466ae4007a6e9e1fae46f76f7fe1546926c6..b41a0508568896453b1daebe8ce94bbe
          *f=uploadFrames?pipeline::allocCaptureUploadFrame(static_cast<ID3D12Device*>(desc.d3d12Device),uploadFormat,unsigned(p.info.width),unsigned(p.info.height),packed10):nullptr;
          if(*f){++uploadBacked;continue;}
          *f=av_frame_alloc();if(!*f)return false;
-@@ -757,7 +856,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -757,7 +882,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
          // the ingest copy is one memcpy per plane instead of one per row.
          if(av_frame_get_buffer(*f,256)<0)return false;
      }
@@ -3480,7 +4401,7 @@ index 4943466ae4007a6e9e1fae46f76f7fe1546926c6..b41a0508568896453b1daebe8ce94bbe
      p.stagingBusy=false;
      if(!p.frameEvent)p.frameEvent=CreateEventW(nullptr,FALSE,FALSE,nullptr);
      return p.frameEvent!=nullptr;
-@@ -902,7 +1001,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -902,7 +1027,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
              {std::lock_guard lock(mutex);if(stagingFrame&&!stagingBusy){stagingBusy=true;staged=stagingFrame;}
                  if(signalProbeEnabled&&arrival>=nextSignalProbe){nextSignalProbe=arrival+std::chrono::seconds(1);probeNow=true;}}
              if(probeNow)signalSample=sampleCaptureSignal(layout,data,size_t(sample->GetActualDataLength()));
@@ -3489,7 +4410,7 @@ index 4943466ae4007a6e9e1fae46f76f7fe1546926c6..b41a0508568896453b1daebe8ce94bbe
          }
          {
              std::lock_guard lock(mutex);
-@@ -967,6 +1066,64 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -967,6 +1092,65 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
                      entry.reset=entry.reset||((driverBreak||clockBreak)&&codec!=CaptureCodec::Mjpeg);
                      compressedQueue.push_back(std::move(entry));enqueued=true;
                  }else{
@@ -3500,7 +4421,7 @@ index 4943466ae4007a6e9e1fae46f76f7fe1546926c6..b41a0508568896453b1daebe8ce94bbe
 +                        !verticalFlip.load()&&layout.width==1920&&layout.height==1080;
 +                    if(driverBreak||clockBreak||!route40){
 +                        if(fortyDelivery.holding()){++fortyDiscarded;++dropped;forceDiscontinuity=true;}
-+                        fortyDelivery.reset();if(route40)fortyAlign.restart();else fortyAlign.reset();
++                        fortyDelivery.reset();if(route40)fortyAlign.restart();else fortyAlign.reset();resetText();
 +                    }
 +                    if(route40&&stagedOk){
 +                        const auto* heldInfo=pipeline::captureUploadFrame(fortyFrame);
@@ -3530,7 +4451,7 @@ index 4943466ae4007a6e9e1fae46f76f7fe1546926c6..b41a0508568896453b1daebe8ce94bbe
 +                            if(nominalDuration100ns>0&&hold100ns>nominalDuration100ns*5/2)++fortyLate;
 +                            fortyPassedValid=picture->pictureValid;fortyPassedId=picture->pictureId;
 +                        };
-+                        if(decision.discardHeld){++fortyDiscarded;++dropped;forceDiscontinuity=true;fortyAlign.restart();}
++                        if(decision.discardHeld){++fortyDiscarded;++dropped;forceDiscontinuity=true;fortyAlign.restart();resetText();}
 +                        if(decision.publishHeld){
 +                            auto* aligned=pipeline::captureUploadFrame(fortyFrame);
 +                            if(!aligned){callbackError=true;stagingBusy=false;wake.notify_one();return S_OK;}
@@ -3546,7 +4467,8 @@ index 4943466ae4007a6e9e1fae46f76f7fe1546926c6..b41a0508568896453b1daebe8ce94bbe
 +                            fortyStamp={time,arrival,received+1,captureDuration(sampleStart,sampleEnd,sampleTime,nominalDuration100ns),driverBreak||clockBreak};
 +                        }
 +                        // Data-first order: the picture passes on the usual path with its pair already attached.
-+                        if(decision.attachCurrent)attach(incoming40,0);
++                        // ... and its screen text, from this sample's own luma (textmask); held pictures (the older order) get none.
++                        if(decision.attachCurrent){attach(incoming40,0);findText(*incoming40,data);}
 +                        handled40=!decision.passCurrent;
 +                        if(handled40)stagingBusy=false;
 +                    }
@@ -3554,7 +4476,7 @@ index 4943466ae4007a6e9e1fae46f76f7fe1546926c6..b41a0508568896453b1daebe8ce94bbe
                      bool retain=false;
                      if(staged){
                          stagingBusy=false;
-@@ -985,7 +1142,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -985,7 +1169,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
                      }else{
                          // Staging frame unavailable (should not happen once
                          // configured); keep the locked copy as a safe fallback.
@@ -3563,7 +4485,7 @@ index 4943466ae4007a6e9e1fae46f76f7fe1546926c6..b41a0508568896453b1daebe8ce94bbe
                      }
                      if(pending)++dropped;
                      if(retain)repeatCount=++retainedRepeats;
-@@ -997,6 +1154,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -997,6 +1181,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
                          pendingSequence=received+1;pendingNativePts100ns=0;
                          pendingDuration=captureDuration(sampleStart,sampleEnd,sampleTime,nominalDuration100ns);
                      }
@@ -3571,7 +4493,7 @@ index 4943466ae4007a6e9e1fae46f76f7fe1546926c6..b41a0508568896453b1daebe8ce94bbe
                      if(watchDriverCadence){
                          if(driverBreak||clockBreak||!sampleTime)driverCadence.reset();
                          else if(driverCadence.observe(
-@@ -1021,6 +1179,24 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -1021,6 +1206,27 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
          if(repeatCount==1||(repeatCount&&repeatCount%50==0))
              log::info("capture-mailbox",std::format("retainedFirstCopies={} (same-picture repeat discarded, original timestamp retained)",repeatCount));
          if(timingSequence&&(timingSequence%120==0||lockWaitMs>5))log::info("capture-callback",std::format("source={} entryToLockMs={:.3f} entryToCopiedMs={:.3f} bytes={} compressed={} arrivalDeltaMs={:.3f} ptsDeltaMs={:.3f} sampleDurationMs={:.3f} (callback cost, not display latency)",timingSequence,lockWaitMs,(copied100ns-std::chrono::duration_cast<std::chrono::nanoseconds>(arrival.time_since_epoch()).count()/100)/10000.0,sample->GetActualDataLength(),compressedPath,arrivalDeltaMs,ptsDeltaMs,sampleTime?double(sampleEnd-sampleStart)/10000:-1));
@@ -3592,20 +4514,23 @@ index 4943466ae4007a6e9e1fae46f76f7fe1546926c6..b41a0508568896453b1daebe8ce94bbe
 +            if(pictures)log::info("extguide40-align",std::format("checked={} clear={} own={} oneEarlier={} twoEarlier={} usedEarlier={} lag={} changes={} setting={}",fortyChecked,fortyClear,fortyFit[0],fortyFit[1],fortyFit[2],
 +                fortyEarlier,fortyAlign.lag(),fortyLagChanges,lagSet<0?std::string("auto"):std::to_string(lagSet)));
 +            fortyWhy.fill(0);fortyWithBase=fortyLate=0;fortyChecked=fortyClear=fortyEarlier=fortyLagChanges=0;fortyFit.fill(0);
++            // textmask: pictures given a screen-text mask in that second, those with at least one marked pixel, the longest finder call.
++            if(fortyTextBox||fortyTextPictures)log::info("extguide40-text",std::format("pictures={} marked={} maxMicros={}",fortyTextPictures,fortyTextMarked,fortyTextMaxMicros));
++            fortyTextPictures=fortyTextMarked=0;fortyTextMaxMicros=0;
 +        }
          if(log::verboseFrameLogs()&&timingSequence)log::info("capture-ingress-sample",std::format("source={} arrival={} copied={} compressed={}",timingSequence,std::chrono::duration_cast<std::chrono::nanoseconds>(arrival.time_since_epoch()).count()/100,copied100ns,compressedPath));
          wake.notify_one();return S_OK;
      }
-@@ -2668,7 +2844,7 @@ void CaptureCardSource::closeGraph(bool stopped)noexcept{
+@@ -2668,7 +2874,7 @@ void CaptureCardSource::closeGraph(bool stopped)noexcept{
      if(p.workerFrame)av_frame_free(&p.workerFrame);
      for(auto*& frame:p.compressedFree)if(frame)av_frame_free(&frame);
      p.compressedFree.clear();
 -    av_frame_free(&p.frame);av_frame_free(&p.pendingFrame);av_frame_free(&p.stagingFrame);p.stagingBusy=false;
-+    av_frame_free(&p.frame);av_frame_free(&p.pendingFrame);av_frame_free(&p.stagingFrame);av_frame_free(&p.fortyFrame);p.stagingBusy=false;p.fortyDelivery.reset();
++    av_frame_free(&p.frame);av_frame_free(&p.pendingFrame);av_frame_free(&p.stagingFrame);av_frame_free(&p.fortyFrame);p.stagingBusy=false;p.fortyDelivery.reset();p.resetText();
      if(p.pendingHardware)av_frame_free(&p.pendingHardware);if(p.hardwareRead)av_frame_free(&p.hardwareRead);
      p.compressedDecoder.close();
      if(p.decodeDevice){p.decodeDevice->Release();p.decodeDevice=nullptr;}if(p.decodeQueue){p.decodeQueue->Release();p.decodeQueue=nullptr;}
-@@ -2677,7 +2853,7 @@ void CaptureCardSource::closeGraph(bool stopped)noexcept{
+@@ -2677,7 +2883,7 @@ void CaptureCardSource::closeGraph(bool stopped)noexcept{
      p.sequence=p.received=p.dropped=p.lastDrop=p.pendingSequence=p.retainedRepeats=0;p.pending=p.callbackError=p.configured=p.forceDiscontinuity=false;p.lastPts=p.readAgeMs=0;
      p.recentArrivals.clear();
      p.signalProbeEnabled=false;p.signalProbe={};p.nextSignalProbe={};

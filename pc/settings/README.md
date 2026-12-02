@@ -19,6 +19,8 @@ Keys of `extguide.ini` (one `key=value` per line; a missing key keeps its defaul
 | `offset` | 2 | 60 Hz, and only for data whose header has a `lead` other than 1 or that has no header (no profile in this release sends either): the data after game picture j belongs to picture j + offset. Ignored for `lead` 1. |
 | `camfit` | 1 | 1: work the camera's move out of each data picture and give it to frame generation. |
 | `fzskip` | 1 | 1: after the game skipped a beat, do not generate pictures across the jump. |
+| `thin` | 20 | Thin objects (wires, poles, fences) against the sky keep their motion: a sky sample within 2 pixels of an object takes that object's motion and depth. 0: off. Other values are for measuring only. |
+| `textmask` | -1 | Screen text found with the game's motion, kept out of the in-between pictures (subtitle band at the bottom centre). -1: on in the 40 fps mode (`refreshes=3`), off otherwise. 1: on. 0: off. Needs `enable=1`. While it is on, the app's own "Game subtitle ghosting protection" works for this source with that mask; your saved setting is not changed. Not tried with the 60 Hz profiles. |
 | `selfcheck` | 1 | 60 Hz: log which offset fits the pictures. |
 | `flowfix` | 1 | 1: when a picture has no game data, give frame generation Veyra's own motion at the corrected scale on every such picture; 0: only while the game's data is static. |
 | `zero` | 0 | 1: feed zero motion (a test that the data is really used). |

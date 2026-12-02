@@ -61,8 +61,27 @@
   once: the rhythm was lost for a second while the data pictures were partly covered, and four of them reached the
   screen (a grey flash of about a fifteenth of a second). The cause is not known yet. The app now records such moments
   (the event recorder, see `pc/tests/README.md`), so a report with its log line and image is useful.
+- **Screen text.** Since 1.0.1 the 40 fps mode keeps text in the subtitle band at the bottom centre out of the
+  in-between pictures. Text outside the subtitle band is not protected: button prompts and other items elsewhere on
+  the screen, for example the prompt list at the bottom right while you hold up on the D-pad, can still show
+  occasional ghosting under or beside them while the picture moves. A new line of text is fully covered from the
+  fourth game picture after it appears. Behind the text, where the scene has no texture at all, an in-between picture
+  can show a faint copy of the letters one motion step away. Measured in an offline replay of four captured pieces of
+  a drive with subtitles (1,090 in-between pictures): text pixels more than 60 of 1023 away from the game picture,
+  31,569 before, 10,431 with Veyra's own protection alone, 1,947 with this; in-between pictures with 100 or more of
+  them 58, 12 and 0. No recording of it checked yet; the 90-minute play of 2 Dec 2026 was judged good.
+- **Thin objects.** Since 1.0.1 wires, poles and fences against the sky keep the motion of the object, so they stay
+  whole in the in-between pictures. A wire or fence in front of another object, not the sky, can still break up.
+  Measured in an offline replay of captured drives (poles, wires, a pylon, a ferris wheel, a chain-link fence, with a
+  dusk drive and an indoor scene as controls): against the sky they stay whole, loose specks drop by a quarter, and
+  scenery without sky is unchanged. No recording of it checked yet; the 90-minute play of 2 Dec 2026 was judged good.
 - **Paused world.** Behind the map and the pause menu the game's data stops changing. The PC side notices and uses its
-  own optical flow there.
+  own optical flow there. Up to 1.0 it also took a picture at rest (camera still, phone out, a wardrobe menu) for a
+  paused world on some pictures and not on others, which showed as flicker; since 1.0.1 only a picture with no motion
+  at all counts as paused. Since 1.0.1 a picture also counts as paused when its depth repeats that of the picture
+  before exactly and little of its motion changed. That covers two paused screens that send motion: a pause menu
+  opened while driving repeats the last motion (text then got ghost copies), and the paused 3D map carries other,
+  changing content in part of its motion.
 - **Closing the game.** This game version hangs on "Close Game" and ends with the console's message that there was
   a problem closing the game, unless something applies the close-game fix; the game still closes. Three 60 Hz files
   carry that fix (`standard-v2`, `1080p60`, `1080p60-sdr`, game version 01.002.001; see
@@ -112,19 +131,28 @@ Profile `1080p120-40fps`. Everything above applies; this is what is different or
   and 06:56 UTC and showed the same each time. Two data flips and seven passes per game frame throughout, no error
   status, the slow-frame watch never tripped. The person playing found nothing wrong in play. The PC program in those
   sessions was built earlier that day (two builds, the second from 03:01 UTC). Later that day, 17:39 to 17:44 UTC,
-  a PC build one comments-only commit before this tree's patch played 5 minutes 15 seconds with this console build:
+  a PC build one comments-only commit before the 1.0 patch played 5 minutes 15 seconds with this console build:
   98.9 % of 11,734 game pictures with full detail, none late, 113 refused as a torn base. The eight minutes on
   [pc/README.md](../pc/README.md) are that page's own log sample from an earlier session of the same night, with
   the console build before this one.
-- **The longest session on the PC program built from this tree's patch**: 18:22 to 20:15 UTC on 1 Dec 2026, 112
+- **The longest session on the PC program built from the 1.0 patch**: 18:22 to 20:15 UTC on 1 Dec 2026, 112
   minutes, this console build, read from the PC program's log while the session was still running. 248,969 game
   pictures, 99.3 % of them (247,218) with full detail, none late, no data picture on screen. The game ran at 37
   pictures a second in the middle, between 32 and 40 for nine tenths of the time, and three times as many were
   shown.
 - **Bursts of refused data.** In that session 1,407 pictures (0.57 %) were refused as a torn base. They came on seven
   occasions, in bursts of up to nine seconds in which nearly every picture was refused; the PC used its own estimate
-  for them, as it does without this project. Another 323 pictures (0.13 %) arrived with no data before them, one at
-  a time, and three times the data stopped for a second or two and came back by itself. The cause is not known.
+  for them, as it does without this project. One burst was caught on the cable (2 Dec 2026): it was the paused 3D map,
+  whose motion data holds changing content that the two reads on the console see differently; every burst came while
+  the game was paused or in a menu, none in play. Pictures from such a stretch that passed the check gave frame
+  generation wrong motion; since 1.0.1 they count as paused ("Paused world" above). Another 323 pictures (0.13 %)
+  arrived with no data before them, one at a time. One such picture was caught on the cable (2 Dec 2026): at a steady
+  40 fps the console had shown a detail picture for one more refresh, and the 1.0 PC program then released the next
+  game picture without data. The others were not captured; they come at multiples of 8.34 seconds, the same beat. The
+  PC program of 1.0.1 keeps the pair in that case. In a 90-minute play of 1.0.1 (2 Dec 2026) 15 did in play, at four
+  moments, all while the game ran below 40 pictures a second, and 75 in the three seconds of the game closing; none in
+  a second at a full 40. Three times the data stopped for a second or two and came back by itself; the cause is not
+  known.
 - **Which picture the data belongs to** was measured on the build before this one, which sends in the same order: in
   a 96-frame capture the data belonged to its own game picture in 13 of 13 moving pairs, with no torn data picture
   and no torn game picture. That capture was not repeated with this build.

@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 
-def make_p010_fixture(work, project, width=2560, height=1440):
+def load_reference(project):
     try:
         import numpy as np
     except ModuleNotFoundError:
@@ -21,6 +21,83 @@ def make_p010_fixture(work, project, width=2560, height=1440):
     spec = importlib.util.spec_from_file_location("receiver_reference_format", path)
     reference = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(reference)
+    return np, reference
+
+
+def make_still_fixture(work, project):
+    """Twelve 1920 x 1080 data pictures: a paused world (no motion at all), a live picture at rest (every
+    sample moves by a fraction of a pixel) and one where half the picture moves 3 pixels."""
+    np, reference = load_reference(project)
+    capture = work / "still-pictures"
+    capture.mkdir()
+    levels = reference.path_levels()
+    depth = np.full((1440, 2560), 0.01, np.float16).view("<u2")
+    fields = {"paused": (0.0, 0.0, 0.0), "rest": (0.12, -0.07, 0.12), "moving": (3.0, -0.07, 0.12)}
+    counter = 40
+    for kind, (left, y, right) in fields.items():
+        mx = np.full((1440, 2560), right, np.float16)
+        mx[:, :1280] = left
+        my = np.full((1440, 2560), y, np.float16)
+        for n in range(4):
+            picture, _ = reference.encode(mx.view("<u2"), my.view("<u2"), depth, 1920, 1080, 8, lead=1, counter=counter)
+            counter += 1
+            luma = np.floor(levels[picture] + 0.5).astype(np.uint16)
+            chroma = np.full((540, 1920), 512, np.uint16)
+            np.concatenate([(luma << 6).ravel(), (chroma << 6).ravel()]).astype("<u2").tofile(capture / f"{kind}-{n}.raw")
+    return capture
+
+
+def make_repeat_fixture(work, project):
+    """Eighteen 1920 x 1080 data pictures: three of a drive (the road moves down the screen and the depth changes, a
+    little differently in each), four that repeat the third under new frame counters (a pause menu), three with that
+    same depth and scraps of motion that change (the paused 3D map), two more of the drive, three of open sky (one
+    depth everywhere) and three of open water (depth by row only), both with the camera turning."""
+    np, reference = load_reference(project)
+    capture = work / "repeated-data"
+    capture.mkdir()
+    levels = reference.path_levels()
+    rows = np.linspace(0.0, 1.0, 1440, dtype=np.float32)[:, None]
+    columns = np.linspace(0.02, 0.9, 2560, dtype=np.float32)[None, :]
+    random = np.random.default_rng(20261202)
+
+    def drive(n):
+        mx = np.full((1440, 2560), 0.4 + 0.13 * n, np.float16)
+        my = np.broadcast_to((2.0 + (40.0 + 1.7 * n) * rows).astype(np.float16), (1440, 2560)).copy()
+        depth = np.roll(np.broadcast_to(columns, (1440, 2560)), 40 * n, axis=1).astype(np.float16)
+        return mx, my, depth
+
+    def paused_map(n):
+        mx = np.zeros((1440, 2560), np.float16)
+        my = np.zeros((1440, 2560), np.float16)
+        for _ in range(60):
+            top, left = int(random.integers(0, 900)), int(random.integers(0, 2400))
+            mx[top:top + 24, left:left + 24] = float(random.uniform(-300.0, 300.0))
+            my[top:top + 24, left:left + 24] = float(random.uniform(-300.0, 300.0))
+        return mx, my, drive(2)[2]
+
+    def sky(n):
+        return (np.full((1440, 2560), 3.0 + n, np.float16), np.full((1440, 2560), 0.5 * n, np.float16),
+                np.zeros((1440, 2560), np.float16))
+
+    def sea(n):
+        depth = np.broadcast_to((0.05 + 0.8 * rows).astype(np.float16), (1440, 2560)).copy()
+        return np.full((1440, 2560), 5.0 + 0.7 * n, np.float16), np.full((1440, 2560), 0.2 + 0.3 * n, np.float16), depth
+
+    order = [("drive-0", drive(0)), ("drive-1", drive(1)), ("drive-2", drive(2)), ("pause-0", drive(2)),
+             ("pause-1", drive(2)), ("pause-2", drive(2)), ("pause-3", drive(2)), ("map-0", paused_map(0)),
+             ("map-1", paused_map(1)), ("map-2", paused_map(2)), ("drive-3", drive(3)), ("drive-4", drive(4)),
+             ("sky-0", sky(0)), ("sky-1", sky(1)), ("sky-2", sky(2)), ("sea-0", sea(0)), ("sea-1", sea(1)),
+             ("sea-2", sea(2))]
+    for counter, (name, (mx, my, depth)) in enumerate(order, 90):
+        picture, _ = reference.encode(mx.view("<u2"), my.view("<u2"), depth.view("<u2"), 1920, 1080, 8, lead=1, counter=counter)
+        luma = np.floor(levels[picture] + 0.5).astype(np.uint16)
+        chroma = np.full((540, 1920), 512, np.uint16)
+        np.concatenate([(luma << 6).ravel(), (chroma << 6).ravel()]).astype("<u2").tofile(capture / f"{name}.raw")
+    return capture
+
+
+def make_p010_fixture(work, project, width=2560, height=1440):
+    np, reference = load_reference(project)
     capture = work / f"synthetic-{height}p"
     reference.mkstream(str(capture), width, height, "DP", 36, 7)
     for row in (capture / "truth.txt").read_text().splitlines():
@@ -111,7 +188,7 @@ def main():
     tests = (
         "test_sixty_pairing", "test_forty", "test_forty_delivery", "test_forty_trace",
         "test_forty_align", "test_hidden_data", "test_second_slot", "test_zero_channels", "test_cadence",
-        "camera_test", "freeze_test", "rec_test", "sizerule_test", "v2rules_test",
+        "camera_test", "freeze_test", "rec_test", "sizerule_test", "v2rules_test", "test_ui_mask", "test_thin_objects",
     )
     fixtures = []
     if args.codec_only:
@@ -130,7 +207,9 @@ def main():
         if args.p010:
             # Both 60 Hz capture sizes: 2560 x 1440 and 1920 x 1080.
             captures = [(make_p010_fixture(work, here.parents[1], w, h), w, h) for w, h in ((2560, 1440), (1920, 1080))]
-            tests += ("v2_test", "test_sixty_p010")
+            still = make_still_fixture(work, here.parents[1])
+            repeated = make_repeat_fixture(work, here.parents[1])
+            tests += ("v2_test", "test_sixty_p010", "test_still_picture", "test_repeated_data")
         for name in tests:
             source = here / f"{name}.cpp"
             program = work / (name + (".exe" if os.name == "nt" else ""))
@@ -152,6 +231,10 @@ def main():
                 runs = [[str(capture), str(w), str(h), "dataon"] for capture, w, h in captures]
             elif name == "test_sixty_p010":
                 runs = [[str(capture), str(w), str(h)] for capture, w, h in captures]
+            elif name == "test_still_picture":
+                runs = [[str(still)]]
+            elif name == "test_repeated_data":
+                runs = [[str(repeated)]]
             for arguments in runs:
                 subprocess.run([str(program), *arguments], cwd=work, check=True)
     if args.codec_only:

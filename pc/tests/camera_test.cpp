@@ -3,7 +3,10 @@
 // Host test of the camera fit (ExtGuideCamera.h): a made scene (ground, a wall, sky) seen by a camera that turns and shifts,
 // with a field of view the solver is not told, motion and depth cut to what the cable carries, and one sample in eight moving
 // by itself. Checks: the field of view is found, the fitted camera reproduces the true motion of the static samples, a still
-// camera gives a valid (near-identity) camera, and a picture with nothing but random motion is refused.
+// camera gives a valid (near-identity) camera, a picture with nothing but random motion is refused, and a fit that
+// starts from a camera move which throws the whole scene behind the camera is refused instead of counting as perfect
+// (it once did, and then every later picture inherited it: the fitted camera froze at an error of 0.00 for the rest
+// of a play session); the picture after it is fitted afresh.
 // Build: any C++20 compiler with the patched tree's include directory on the include path. Exit code 0 = pass.
 #include <chrono>
 #include <cstdio>
@@ -63,5 +66,13 @@ int main(){
      if(!f.ok||errorOf(f,s)>0.3){++bad;printf("FAIL: still camera (ok %d, residual %.2f)\n",int(f.ok),f.residualPx);}}
     {const double sh0[3]={0,0,0};const Scene s=make(fovTrue,0.02,0,sh0,1.0,rng);const CameraFit f=solver.solve(s.mv.data(),s.depth.data(),s.w,s.h,s.inW,s.inH);
      if(f.ok){++bad;printf("FAIL: random motion accepted (residual %.2f, explained %.2f)\n",f.residualPx,f.inlierShare);}}
+    {CameraSolver cs;const double sh[3]={0.02,0.0,0.35},behind[6]={0,0,0,0,0,-5000.0};   // a drive forward; the solver starts 5000 units ahead of everything
+     const Scene s=make(fovTrue,0.004,0.001,sh,0.125,rng);
+     cs.reset(fovTrue);cs.startFrom(behind);
+     const CameraFit locked=cs.solve(s.mv.data(),s.depth.data(),s.w,s.h,s.inW,s.inH);
+     if(locked.ok){++bad;printf("FAIL: a camera with the scene behind it was accepted (residual %.2f, explained %.2f)\n",locked.residualPx,locked.inlierShare);}
+     const CameraFit next=cs.solve(s.mv.data(),s.depth.data(),s.w,s.h,s.inW,s.inH);
+     if(!next.ok||errorOf(next,s)>0.5){++bad;printf("FAIL: the picture after a refused fit was not fitted afresh (ok %d, residual %.2f)\n",int(next.ok),next.residualPx);}
+     printf("scene behind the camera: refused (ok %d, residual %.1f); next picture ok %d, residual %.2f\n",int(locked.ok),locked.residualPx,int(next.ok),next.residualPx);}
     printf("camera fit test: %s\n",bad?"FAIL":"PASS");return bad?1:0;
 }

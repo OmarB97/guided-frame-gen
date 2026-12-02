@@ -84,12 +84,15 @@ Every step with its exact commands and settings: [docs/setup.md](docs/setup.md).
   unlocker v1.21 unchanged: a sitting of 15 minutes, then one session of 4 hours 16 minutes. In the first sitting
   32,369 game pictures arrived, and every one in play carried its full detail data; the exceptions were pictures at
   start-up, pictures the game repeated, and 181 pictures in the five seconds while the game was closing. The person
-  playing found nothing wrong in play. The PC program in those sessions was built earlier that day. The PC program built from this tree's patch then played this profile for 112 minutes
-  (18:22 to 20:15 UTC) with this console build: 248,969 game pictures, 99.3 % of them with full detail, none late,
-  no data picture on screen. 1,407 pictures (0.57 %) were refused as a torn base, in seven bursts of up to nine
-  seconds, and 323 (0.13 %) arrived with no data before them; for those the PC used its own estimate. Three times
-  the data stopped for a second or two and came back by itself. The cause of the bursts is not known. The game ran
-  at about 37 pictures a second in that session.
+  playing found nothing wrong in play. The PC program in those sessions was built earlier that day. The PC program
+  built from the 1.0 patch then played this profile for 112 minutes (18:22 to 20:15 UTC) with this console build:
+  248,969 game pictures, 99.3 % of them with full detail, none late, no data picture on screen. The game ran at about
+  37 pictures a second in that session. 1,407 pictures (0.57 %) were refused as a torn base, in seven bursts of up to
+  nine seconds, and 323 (0.13 %) arrived with no data before them; for those the PC used its own estimate. Three times
+  the data stopped for a second or two and came back by itself. One burst, caught on the cable the next day, was the
+  paused 3D map; 1.0.1 treats such pictures as paused. One no-data picture, caught on the cable the same day, followed
+  a detail picture the console had shown twice, and the spacing of the others matches it; in a 90-minute play of 1.0.1
+  none did while the game held a full 40 pictures a second.
 - **30 fps to 60, 1080p HDR:** this tree's console build ran on a PS5 Pro on 1 Dec 2026 for 4 minutes 50 seconds,
   with 120 Hz Output off and no fps unlocker: 8,699 of 8,702 game pictures guided by the data, none lost after the
   first second, no data picture on screen. The person playing saw nothing wrong in play; closing the game was slow
@@ -105,6 +108,8 @@ Every step with its exact commands and settings: [docs/setup.md](docs/setup.md).
 ## Known limits
 
 - **The game does not respond faster.** It still runs at 40 fps, and frame generation adds its usual delay.
+- **Text on screen.** Subtitles at the bottom centre are kept out of the made pictures. Button prompts and other
+  text elsewhere on the screen can still show occasional ghosting while the picture moves.
 - **Frame rate in heavy scenes.** With the motion data on, the game can drop below 40 fps in heavy scenes. In 15
   minutes of play on 1 Dec it averaged 36. The same scenes with the data off were not measured, so how much of that
   is ours is not known yet.

@@ -12,7 +12,7 @@ With Python 3 and a C++20 compiler, run the following from this directory. On Wi
 python run_receiver_tests.py <patched-veyra-source>
 ```
 
-The runner builds fourteen programs in a temporary directory (sixteen with `--p010`). It checks picture timing, header offsets, repeat handling, base and detail matching, camera alignment, the event recorder, freeze detection, and the rules for unreadable or scaled data pictures. Five small traces in `traces/` replay recorded capture sequences through the 40 fps delivery rules. A trace holds one line of numbers per capture sample (what kind of picture it was, its header counter and lead, what the reader made of it, a fingerprint of the base data) and no picture content. `../tools/capture_trace.cpp` writes one from a raw dump.
+The runner builds sixteen programs in a temporary directory (twenty with `--p010`). It checks picture timing, header offsets, repeat handling, base and detail matching, camera alignment, the event recorder, freeze detection, and the rules for unreadable or scaled data pictures. Six small traces in `traces/` replay recorded capture sequences through the 40 fps delivery rules. A trace holds one line of numbers per capture sample (what kind of picture it was, its header counter and lead, what the reader made of it, a fingerprint of the base data) and no picture content. `../tools/capture_trace.cpp` writes one from a raw dump.
 
 | Trace | Where it comes from | What it pins down |
 | --- | --- | --- |
@@ -20,6 +20,7 @@ The runner builds fourteen programs in a temporary directory (sixteen with `--p0
 | `reordered-real-pictures.trace` | captured samples that arrived game picture first, put into the order above offline | the same order with late game frames |
 | `stale-base-burst.trace` | 96 captured samples in which base pictures were shown before they were completely written | a base that its detail contradicts is never attached, and its game picture is still released on time |
 | `oversize-camera.trace`, `oversize-driving.trace` | captured samples, a camera turn and a drive, in which the sender withheld details that did not fit the picture | the base serves alone when the sender withheld the detail |
+| `detail-shown-twice.trace` | 150 samples captured at a steady 40 fps with the in-game phone out, in which the console shows one detail picture for a second refresh | the game picture after the repeated detail still gets its pair (`test_forty_delivery.cpp` has the same case with one and two repeats) |
 
 `traces/physical-data-first.headers` belongs to the first trace: one text line per sample with the first 96 pixels of its top row. A data picture's line is its header as captured; a game picture's line holds only black or white per pixel, as the header reader sees it, and no picture values. `test_hidden_data.cpp` uses it to show that with the data switched off every data picture is still kept off the screen (63 dropped, 33 shown).
 
@@ -137,12 +138,43 @@ rec_test
 `camera_test.cpp` checks the solver that works the camera's move out of a data picture (`ExtGuideCamera.h`). It makes a
 scene (ground, a wall, sky) seen by a camera that turns and shifts, with a field of view the solver is not told, cuts motion
 and depth to what the cable carries, and lets one sample in eight move by itself. It passes when the field of view is
-found, the fitted camera reproduces the true motion of the standing samples, a still camera gives a valid camera, and a
-picture of random motion is refused. It needs no Veyra build, only the header:
+found, the fitted camera reproduces the true motion of the standing samples, a still camera gives a valid camera, a
+picture of random motion is refused, and a fit that starts from a camera move which puts the scene behind the camera is
+refused and the next picture is fitted afresh. It needs no Veyra build, only the header:
 
 ```
 cl /EHsc /O2 /std:c++20 /I <veyra>\include camera_test.cpp
 ```
+
+## Still picture test
+
+`test_still_picture.cpp` (with `--p010`) decodes twelve 1920 x 1080 data pictures made with the reference packer: four
+of a paused world (no motion at all), four of a live picture at rest (every sample moves by a fraction of a pixel) and
+four with half the picture moving 3 pixels. Only the paused pictures may lose the game's data; the other eight keep it,
+so a scene at rest does not switch between the game's data and the app's own estimate from one picture to the next.
+
+## Repeated data test
+
+`test_repeated_data.cpp` (with `--p010`) decodes eighteen 1920 x 1080 data pictures made with the reference packer: a
+drive, a pause menu that repeats the drive's last data under new frame counters, the paused 3D map (the same depth with
+scraps of changing motion), more of the drive, and open sky and open water with the camera turning (one depth
+everywhere, or depth by row only). The drive, sky and water keep the game's data; the pause menu and the paused map,
+from its second picture on, do not.
+
+## Screen text test
+
+`test_ui_mask.cpp` runs the screen-text finder (`ExtGuideUiMask.h`) on made pictures, with no files: text over a moving
+road is marked from the second picture, road away from the text is not, marks stay while the game sends no data and go
+with the text, nothing is marked at rest, and on a road with no texture it measures the one known side effect (a copy
+one motion step away).
+
+## Thin objects test
+
+`test_thin_objects.cpp` runs the thin-object rule (`ExtGuideThin.h`, the CPU copy of the rule in the shader that writes
+the motion and depth for frame generation) on made pictures, with no files: a bar one sample wide on the sky or on a
+far wall, solid blocks and slits. With the rule off nothing changes; a sky sample beside a moving bar takes its motion
+within the reach and not beyond; a far wall beside a bar is never touched; and the measuring-only modes do what their
+numbers say.
 
 ## Freeze timer test
 

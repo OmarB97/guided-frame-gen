@@ -94,6 +94,26 @@ int main(){
         // A new picture that is not a repeat always passes, even when flagged like the one before a pair.
         bg=base();in(s++,1,201,false,false,bg);in(s++,2,201,false,false,{},detail(bg,201),DetailResult::Accepted);
         x=in(s++,0,0,false,true);assert(x.passCurrent&&x.detail);                                              // "repeat" of a picture from before the pair is this pair's picture
+        // The console shows the detail picture for a second refresh (the game's own picture came a refresh late): the
+        // picture after it still takes the pair, after one repeat or after two.
+        for(unsigned extra=1;extra<=2;++extra){
+            bg=base();const uint8_t n=uint8_t(210+extra);auto dg=detail(bg,n);in(s++,1,n,false,false,bg);in(s++,2,n,false,false,{},dg,DetailResult::Accepted);
+            for(unsigned i=0;i<extra;++i){x=in(s++,2,n,false,false,{},dg,DetailResult::Repeat);assert(!x.passCurrent&&!x.attachCurrent&&!x.publishHeld&&!f.holding());}
+            x=in(s++,0,0);assert(x.passCurrent&&x.attachCurrent&&x.detail&&x.why==Fallback::None&&x.guidance==dg);
+        }
+        // A refused pair shown twice keeps its reason and still carries nothing; an oversized one keeps its base.
+        bg=base();in(s++,1,220,false,false,bg);in(s++,2,220,false,false,{},{},DetailResult::Fingerprint);in(s++,2,220,false,false,{},{},DetailResult::NoBase);
+        x=in(s++,0,0);assert(x.passCurrent&&!x.guidance&&x.why==Fallback::Fingerprint);
+        bg=base();in(s++,1,221,false,false,bg);in(s++,2,221,false,false,{},{},DetailResult::Oversize);in(s++,2,221,false,false,{},{},DetailResult::NoBase);
+        x=in(s++,0,0);assert(x.passCurrent&&!x.detail&&x.guidance==bg&&x.why==Fallback::Oversize);
+        // Not the same detail again: another counter, a sample in between, or a sample the reader does not call a
+        // repeat. Nothing is carried over.
+        {bg=base();auto dg=detail(bg,222);in(s++,1,222,false,false,bg);in(s++,2,222,false,false,{},dg,DetailResult::Accepted);in(s++,2,223,false,false,{},dg,DetailResult::Repeat);
+        x=in(s++,0,0);assert(x.passCurrent&&!x.guidance&&x.why==Fallback::NoBase);
+        bg=base();dg=detail(bg,224);in(s++,1,224,false,false,bg);in(s++,2,224,false,false,{},dg,DetailResult::Accepted);in(s++,0,0,true);in(s++,2,224,false,false,{},dg,DetailResult::Repeat);
+        x=in(s++,0,0);assert(x.passCurrent&&!x.guidance&&x.why==Fallback::NoBase);
+        bg=base();dg=detail(bg,225);in(s++,1,225,false,false,bg);in(s++,2,225,false,false,{},dg,DetailResult::Accepted);in(s++,2,225,false,false,{},{},DetailResult::Damaged);
+        x=in(s++,0,0);assert(x.passCurrent&&!x.guidance&&x.why==Fallback::NoBase);}
         // The console switches order while the app runs (another build started): each order is followed from its first base.
         FortyDelivery g;auto b1=base(),b2=base();
         g.ingest(1,1,1,false,false,b1,{},DetailResult::Damaged,2);g.ingest(2,2,1,false,false,{},detail(b1,1),DetailResult::Accepted);
