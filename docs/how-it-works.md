@@ -159,6 +159,12 @@ moved by a few pixels is text standing over the scene. Those pixels are taken ou
 works on, and the real ones are put back on the in-between pictures, through Veyra's own subtitle protection. A pixel
 stays marked for 20 game pictures after it was last seen as text; a pause keeps the marks.
 
+From 1.0.2 the same search covers the whole picture, on a thread of its own, and keeps screen items still
+(`uizero=1`, set in the 40 fps settings file). Outside the subtitle band a pixel counts as a screen item only after it
+was seen as one in 5 game pictures, and only on an edge or a flat spot of the picture, so plain road that barely moves
+is not taken for one. Where an item is confirmed, the game's motion is set to 0 and its depth to the nearest before
+frame generation reads them, so the item is not dragged along with the scene.
+
 The heartbeat that lets the console send data runs only while this program can actually read the data pictures (the
 capture format is the 10-bit one the reader knows). With any other capture format the console keeps the data off.
 

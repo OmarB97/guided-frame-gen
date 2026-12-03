@@ -12,7 +12,7 @@ With Python 3 and a C++20 compiler, run the following from this directory. On Wi
 python run_receiver_tests.py <patched-veyra-source>
 ```
 
-The runner builds sixteen programs in a temporary directory (twenty with `--p010`). It checks picture timing, header offsets, repeat handling, base and detail matching, camera alignment, the event recorder, freeze detection, and the rules for unreadable or scaled data pictures. Six small traces in `traces/` replay recorded capture sequences through the 40 fps delivery rules. A trace holds one line of numbers per capture sample (what kind of picture it was, its header counter and lead, what the reader made of it, a fingerprint of the base data) and no picture content. `../tools/capture_trace.cpp` writes one from a raw dump.
+The runner builds eighteen programs in a temporary directory (twenty-two with `--p010`). It checks picture timing, header offsets, repeat handling, base and detail matching, camera alignment, the event recorder, freeze detection, and the rules for unreadable or scaled data pictures. Six small traces in `traces/` replay recorded capture sequences through the 40 fps delivery rules. A trace holds one line of numbers per capture sample (what kind of picture it was, its header counter and lead, what the reader made of it, a fingerprint of the base data) and no picture content. `../tools/capture_trace.cpp` writes one from a raw dump.
 
 | Trace | Where it comes from | What it pins down |
 | --- | --- | --- |
@@ -167,6 +167,19 @@ from its second picture on, do not.
 road is marked from the second picture, road away from the text is not, marks stay while the game sends no data and go
 with the text, nothing is marked at rest, and on a road with no texture it measures the one known side effect (a copy
 one motion step away).
+
+## Screen text worker test
+
+`test_ui_mask_worker.cpp` runs the screen-text search on its own thread (`ExtGuideUiMaskWorker.h`), as the app does,
+with made pictures: each picture gets exactly the mask the plain search makes of the picture before it, or none when
+that one is not finished; never an older mask, never one from before a reset; and a search that falls behind skips a
+picture instead of making the capture wait.
+
+## Screen items test
+
+`test_ui_zero.cpp` runs the rule that keeps screen items still (`ExtGuideUiZero.h`, the CPU copy of the shader
+`ExtGuideUiZero.hlsl`): samples within 2 pixels of a marked pixel get motion 0 and, with the depth bit, the nearest
+depth; all others keep theirs; nothing changes without a mask.
 
 ## Thin objects test
 

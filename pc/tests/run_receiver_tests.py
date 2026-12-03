@@ -188,7 +188,7 @@ def main():
     tests = (
         "test_sixty_pairing", "test_forty", "test_forty_delivery", "test_forty_trace",
         "test_forty_align", "test_hidden_data", "test_second_slot", "test_zero_channels", "test_cadence",
-        "camera_test", "freeze_test", "rec_test", "sizerule_test", "v2rules_test", "test_ui_mask", "test_thin_objects",
+        "camera_test", "freeze_test", "rec_test", "sizerule_test", "v2rules_test", "test_ui_mask", "test_thin_objects", "test_ui_mask_worker", "test_ui_zero",
     )
     fixtures = []
     if args.codec_only:

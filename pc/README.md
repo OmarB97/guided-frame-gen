@@ -12,7 +12,7 @@ pictures, and hands the data to frame generation for each game picture.
 | `veyra-patches/` | One patch on Veyra `v2.2.2` (commit `52481824`). Applied, it gives the source of the installed build described under "What ran", apart from two comment lines. |
 | `settings/` | The two small settings files the patched program reads, one set per profile family. |
 | `reference/` | The codec of the 40 fps detail picture as a single C++ header, the same file the patch adds to Veyra. |
-| `tests/` | Twenty test programs and six recorded traces, with one script that builds and runs them. |
+| `tests/` | Twenty-two test programs and six recorded traces, with one script that builds and runs them. |
 | `tools/` | A program that replays your own raw capture through the reader and says what every game picture got. |
 
 ## Build
@@ -44,7 +44,7 @@ while it runs; `extguide-heartbeat.cfg` is read at start.
 
 - `extguide.ini`: take `settings/40fps/extguide.ini` for the 40 fps profile, `settings/60hz/extguide.ini` for the
   60 Hz profiles. The line that matters is `refreshes=3` for 40 fps: it switches on the reader for two data pictures
-  per game picture.
+  per game picture. The 40 fps file also has `uizero=1`, which keeps screen items still (`settings/README.md`).
 - `extguide-heartbeat.cfg`: put your console's address in the `host=` line. While Veyra is capturing it tells the
   helper on the console once a second that it is there. Without this file, or when Veyra closes, crashes or loses
   the capture, the console stops sending data pictures within three seconds. That covers the PC side only: a
@@ -96,8 +96,8 @@ All lines are in Veyra's log file. While data flows, look at these:
 | `[extguide40-why]` | second | `pictures` released in that second and what they carried: `detail` (base and detail), `base` (base only), `none`. Then one count per reason for a picture without full detail: `counter` and `fingerprint` (base and detail contradict each other; their sum is `baseTorn`), `oversize`, `damaged`, `frame`, `adjacency`, `missing`, `nobase`. `late` counts pictures passed on more than two refreshes after they arrived. In normal play `detail` equals `pictures` and everything else is 0; now and then one picture has `nobase` 1 (the session under "What ran" shows how often). |
 | `[extguide40-delivery]` | second | Totals since the capture connected. `baseFallback` is every picture without full detail. `maxHoldMs` is the longest a picture waited for its data: 0 with this release's order in normal play; the longest seen is one refresh (8.3 ms). |
 | `[extguide40-align]` | second | `checked`: pictures with enough motion to compare. `clear`: those with a clear answer. `own`, `oneEarlier`, `twoEarlier`: which data fitted. `lag`: the choice in use. A still scene gives no clear answers, and that is fine. |
-| `[extguide]` | two seconds | The 60 Hz reader's counters, and at 40 fps how many pictures were guided. `static=` counts pictures treated as paused: with no motion at all, or with the depth of the picture before repeated exactly; `samedata=` counts the second kind. |
-| `[extguide40-text]` | second | Screen text (`textmask`): `pictures` looked at, `marked` those with text found, `maxMicros` the longest search. The settings line ends `textmask=on` or `off`. |
+| `[extguide]` | two seconds | The 60 Hz reader's counters, and at 40 fps how many pictures were guided. `static=` counts pictures treated as paused: with no motion at all, or with the depth of the picture before repeated exactly; `samedata=` counts the second kind. `uizero=` counts the pictures in which screen items were kept still. |
+| `[extguide40-text]` | second | Screen text (`textmask`): `pictures` looked at, `marked` those with text found, `maxMicros` the longest search (on its own thread), `copyMicros` the longest copy of a picture for it, `late` and `skipped` pictures it was not ready for, `errors`, and `strict=` the marked pixels that keep screen items still (`uizero`). The settings line names `textmask=` and `uizero=`. |
 | `[extguide-hb]` | change | The heartbeat: whether the helper answered and whether it reports the data on. |
 | `[extguide] data pictures kept off the screen by their header` | two seconds, while it happens | Data pictures that arrived while their data was not in use (`enable=0`, or the moment it is switched on). They are dropped like any other data picture. |
 
@@ -106,14 +106,31 @@ raw files into `extguide-dump` next to the program. `tools/capture_trace.cpp` re
 
 ## What ran
 
-This source (1.0.1) differs from the 1.0 build in the seven changes listed in [CHANGES.md](../CHANGES.md). The build
-installed on 2 Dec 2026 at 19:48 UTC is one commit before this source, which differs from it in two comment lines only
-(the same program); it passed its tests there and was played. A build without its last two changes (camera, thin
-objects) was installed at 17:20 UTC and played; a build with the first three changes was installed at 14:59 UTC and
-played before that. All play so far was on that one PC: Windows 11, an RTX 5090 and an Elgato 4K X. No other graphics
-card and no other capture card has been tried.
+This source (1.0.2) differs from 1.0.1 in the change listed in [CHANGES.md](../CHANGES.md): screen items anywhere on
+the screen stand still. The build made from exactly this source was installed on 3 Dec 2026 at 01:04 UTC, passed its
+tests there and was played; the person playing judged it working well. The 1.0.1 build was installed on 2 Dec 2026 at
+19:48 UTC; it differs from the 1.0.1 source in two comment lines only (the same program). A build without its last two
+changes (camera, thin objects) was installed at 17:20 UTC and played; a build with the first three changes was
+installed at 14:59 UTC and played before that. All play so far was on that one PC: Windows 11, an RTX 5090 and an
+Elgato 4K X. No other graphics card and no other capture card has been tried.
 
-- **40 fps profile, the installed build**, 20:05 UTC on 2 Dec until the game was closed at 21:35 UTC, 90 minutes,
+- **40 fps profile, this build (1.0.2)**, a short first stretch from the PC program's log: 01:08 to 01:11 UTC on
+  3 Dec, 176 seconds, about 110 of them play and the rest a paused map screen. More play followed; these are the
+  figures read so far. 6,686 game pictures: 3,957 with full data, 2,727 refused as not matching (all on the paused
+  map screen), 2 without data in the first seconds after the game started; none late, missing or damaged.
+  - Screen items were kept still on 2,570 pictures, every picture with data that was not a paused screen. No error
+    in the log.
+  - The screen-text search, now on its own thread, had every mask ready in time (none late, no errors). It takes
+    7 ms in the middle and at most 18.1 ms per picture for the whole screen on this PC; the capture step now spends
+    only 0.2 to 0.4 ms on it.
+  - Once, at the first scene cut after the game started, preparing frame generation stalled for 84 ms; frame
+    generation then started over, as after any freeze, and went about a second without in-between pictures. In
+    90 minutes of play on 1.0.1 there was no such stall, so it is most likely the new step being set up at its first
+    use.
+
+Everything below ran on 1.0.1 or earlier builds:
+
+- **40 fps profile, the 1.0.1 build**, 20:05 UTC on 2 Dec until the game was closed at 21:35 UTC, 90 minutes,
   from the PC program's log: 194,607 game pictures, 190,353 (97.8 %) of them with full data. The person playing
   judged it good.
   - 4,158 (2.1 %) were refused as not matching, on the paused 3D map screens; there the paused-depth rule (13,310

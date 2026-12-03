@@ -62,14 +62,24 @@
   screen (a grey flash of about a fifteenth of a second). The cause is not known yet. The app now records such moments
   (the event recorder, see `pc/tests/README.md`), so a report with its log line and image is useful.
 - **Screen text.** Since 1.0.1 the 40 fps mode keeps text in the subtitle band at the bottom centre out of the
-  in-between pictures. Text outside the subtitle band is not protected: button prompts and other items elsewhere on
-  the screen, for example the prompt list at the bottom right while you hold up on the D-pad, can still show
-  occasional ghosting under or beside them while the picture moves. A new line of text is fully covered from the
-  fourth game picture after it appears. Behind the text, where the scene has no texture at all, an in-between picture
-  can show a faint copy of the letters one motion step away. Measured in an offline replay of four captured pieces of
-  a drive with subtitles (1,090 in-between pictures): text pixels more than 60 of 1023 away from the game picture,
-  31,569 before, 10,431 with Veyra's own protection alone, 1,947 with this; in-between pictures with 100 or more of
-  them 58, 12 and 0. No recording of it checked yet; the 90-minute play of 2 Dec 2026 was judged good.
+  in-between pictures. A new line of text is fully covered from the fourth game picture after it appears. Behind the
+  text, where the scene has no texture at all, an in-between picture can show a faint copy of the letters one motion
+  step away. Measured in an offline replay of four captured pieces of a drive with subtitles (1,090 in-between
+  pictures): text pixels more than 60 of 1023 away from the game picture, 31,569 before, 10,431 with Veyra's own
+  protection alone, 1,947 with this; in-between pictures with 100 or more of them 58, 12 and 0. The 90-minute play of
+  2 Dec 2026 on 1.0.1 was judged good; no recording of it was checked.
+- **Screen items elsewhere.** Since 1.0.2, with the shipped 40 fps settings (`uizero=1`), standing screen items
+  anywhere on the screen (panels, prompts, the minimap) are kept still in the in-between pictures. An item counts only
+  after 5 game pictures, so one that has just appeared can still ghost for those pictures, and an item the search does
+  not confirm is not covered. The case reported in play, the prompt list at the bottom right while you hold up on the
+  D-pad, has not been checked in footage. In 1.0.1 and with `uizero=0` only the subtitle band is protected: button
+  prompts and other items elsewhere can show occasional ghosting under or beside them while the picture moves.
+- **One short hitch at the start (1.0.2).** The first time the step that keeps screen items still runs after the app
+  starts, there can be one short hitch (under a tenth of a second, followed by about a second without in-between
+  pictures). Seen once, at the first scene cut of a session on 3 Dec 2026.
+- **The whole-screen search needs a fast processor (1.0.2).** On the test PC it takes 7 to 18 ms of the 25 ms between
+  game pictures, on a thread of its own. If the app log's `[extguide40-text]` lines show `late=` above 0 again and
+  again, set `uizero=0` in `extguide.ini`: the subtitle band stays protected with the much lighter search of 1.0.1.
 - **Thin objects.** Since 1.0.1 wires, poles and fences against the sky keep the motion of the object, so they stay
   whole in the in-between pictures. A wire or fence in front of another object, not the sky, can still break up.
   Measured in an offline replay of captured drives (poles, wires, a pylon, a ferris wheel, a chain-link fence, with a
