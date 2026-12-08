@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- SPDX-FileCopyrightText: Copyright 2026 quietsilicon -->
-<h1 align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg"><img src="assets/logo.svg" alt="Guided Frame Gen" width="460"></picture></h1>
+<h1 align="center"><img src="assets/logo.svg#gh-light-mode-only" alt="Guided Frame Gen" width="460"><img src="assets/logo-dark.svg#gh-dark-mode-only" alt="Guided Frame Gen" width="460"></h1>
 
 GTA VI on a PS5 Pro draws 30 pictures a second, or 40 with the public fps unlocker. A PC can make the pictures in
 between (frame generation), but it has to guess how things moved by comparing one picture with the next, and where
@@ -156,4 +156,4 @@ if you use it, are separate programs that run until the console is restarted. No
 Every change against PS5Upload and Veyra and every file of ours is listed in [CHANGES.md](CHANGES.md).
 Credits and licence: [CREDITS.md](CREDITS.md), [LICENSE](LICENSE).
 
-This project is free. Tips are optional: [tip jar](https://ko-fi.com/quietsilicon).
+This project is free. Tips are optional: [tip jar](https://ko-fi.com/yolomar).
