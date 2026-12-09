@@ -12,7 +12,7 @@
  * and 10 the game's HUD picture is one more input of the encode pass, whose packet then carries HUD records
  * (docs/data-format.md). The program bundle is packed with LZMA; the code lies in four places (stub.ld). */
 /* The scene part (the lines that name M40_SCENE): on top of the HUD records, and for the switch
- * values 11 to 14 its own pieces pass (../packer/slot2_pick.cl), which can make the pick pictures without the HUD
+ * values 11 to 18 its own pieces pass (../packer/slot2_pick.cl), which can make the pick pictures without the HUD
  * (docs/data-format.md, byte 48 bit 2) and runs twice in a group, before the scan and after the last data pass,
  * so the console itself decides that for every frame. Search for M40_SCENE; for the values 0 to 10 it does what the build with
  * HUD records does. */
@@ -434,7 +434,7 @@ static int scene_ok(const uint8_t*desc){return M40_DESC_IS(desc,0xc2400000u,0x3a
 static uintptr_t pieces_source(M40Dynamic*d,const MdFrame*f){
     if(!f->pieces_request)return 0;
     uintptr_t source=0;uint8_t why=0;
-    if(f->pieces_request>14u)why=M40_PIECES_VALUE;
+    if(f->pieces_request>18u)why=M40_PIECES_VALUE;
     else if(d->flip_index>=f->screen_count)why=M40_PIECES_INDEX;
     else if(f->screen_w!=M40_SOURCE_W||f->screen_h!=M40_SOURCE_H)why=M40_PIECES_SIZE;
     else{source=(uintptr_t)f->screens[d->flip_index].data;if(!source||(source&0xffffu)){source=0;why=M40_PIECES_ADDRESS;}}
@@ -506,12 +506,13 @@ static void group40(MdState*s,const MdVideoApi*v,const MdFrame*f,const uint8_t*m
      * clear, nothing reads it, and this frame's packet says that no HUD is known. Reads only. */
     uint32_t mode=two?3u:1u;
     if(two&&f->pieces_request>8u){const uint8_t*h=game_desc(f->base,M40_HUD_SLOT);mode=7u;if(h&&hud_ok(h)){copy32(t+0x80,h);mode=15u;}}
-    /* Switch values 11 to 14, HUD picture found: the game's picture without the HUD, read on this frame. Found and
+    /* Switch values 11 to 18, HUD picture found: the game's picture without the HUD, read on this frame. Found and
      * the picture the probe found: both descriptors go to the pieces pass's list, bit 4 says they are bound (its
-     * check runs), and with 11 or 12 bit 5 asks for pick pictures without the HUD. The pieces pass then makes them
+     * check runs), and with 11, 12, 15 or 16 bit 5 asks for pick pictures without the HUD (13, 14, 17 and 18 leave
+     * the HUD in: the value + 1 has bit 1 set). The pieces pass then makes them
      * so, the scan answers in the packet's header (byte 48 bit 2) by that pass's count of this frame, and the
      * pieces pass, run again, takes them back when the answer is no (the order of the passes: below). Reads only. */
-    if(mode==15u&&f->pieces_request>10u){const uint8_t*n=game_desc(f->base,0xbf1a620);if(n&&scene_ok(n)){copy32(t+0xa80,t+0x80);copy32(t+0xaa0,n);mode=f->pieces_request<13u?63u:31u;}}
+    if(mode==15u&&f->pieces_request>10u){const uint8_t*n=game_desc(f->base,0xbf1a620);if(n&&scene_ok(n)){copy32(t+0xa80,t+0x80);copy32(t+0xaa0,n);mode=63u-(((f->pieces_request+1u)&2u)<<4);}}
     put32(t+0x224,mode);
     w2|=crc8(w0,w1,w2);
     put32(t+0x910,w0);put32(t+0x914,w1);put32(t+0x918,w2);
@@ -531,8 +532,10 @@ static void group40(MdState*s,const MdVideoApi*v,const MdFrame*f,const uint8_t*m
     const unsigned piece_table=source?f->pieces_request-(piece_colour?4u:1u):0u;
     /* The pass makes its first picture with the weights as given and its second with the opposite pixel of the
      * block: the first is B (our own picture, shown by the hooked flip), the second A. Form word: bit 1 two
-     * pictures, bit 0 the colour form (switch value 8). */
-    if(two){put32(t+M40_PIECES_ARGS+0x40,0x10000000u>>(8u*((d->frames^(d->frames>>1&1u))&3u)));put32(t+M40_PIECES_ARGS+0x44,2u|((f->pieces_request^1u)&1u));}
+     * pictures, bit 0 the colour form (switch value 8), bit 2 colour form 2 (switch values 15 to 18: 15 and 16
+     * are 11 and 12 with it, 17 and 18 are 13 and 14 with it; ../packer/slot2_pick.cl reads the bit, and with it
+     * set bit 0 changes nothing). */
+    if(two){put32(t+M40_PIECES_ARGS+0x40,0x10000000u>>(8u*((d->frames^(d->frames>>1&1u))&3u)));put32(t+M40_PIECES_ARGS+0x44,(((f->pieces_request+1u)>>2)&4u)+3u-(f->pieces_request&1u));}
     else
     if(source){
         put32(t+M40_PIECES_ARGS+0x40,s->weights[piece_table][d->frames&3u]);put32(t+M40_PIECES_ARGS+0x44,piece_colour);
@@ -541,7 +544,7 @@ static void group40(MdState*s,const MdVideoApi*v,const MdFrame*f,const uint8_t*m
     }
 #endif
 #if M40_SCENE
-    /* The scene build with the values 11 to 14 runs its own pieces pass (../packer/slot2_pick.cl) BEFORE the scan,
+    /* The scene build with the values 11 to 18 runs its own pieces pass (../packer/slot2_pick.cl) BEFORE the scan,
      * after gather and encode, so the scan judges this very frame by the pass's count of it; and once more after
      * the last data pass, the same program and the same pass packet, to put the game's own pixels back into both
      * pick pictures when the scan then left bit 2 of byte 48 clear. The pass tells its two runs apart by the frame

@@ -35,6 +35,9 @@ for name in ['slot2_gather.cl','slot2_encode.cl','slot2_packet.cl','slot2_wire.c
         t=must(t,'__asm__ volatile("image_store %0, %1, %2 dmask:0xf dim:SQ_RSRC_IMG_2D\\n\\ts_waitcnt_depctr depctr_vm_vsrc(0)"'
                ' :: "v"(value),"v"(xy),"s"(desc):"memory");','emu_pick_put(desc,xy,value);',1)
         t=must(t,'__asm__ volatile("image_store %0, %1, %2 dmask:0xf dim:SQ_RSRC_IMG_2D\\n\\ts_waitcnt_vscnt null, 0x0" :: "v"(value),"v"(xy),"s"(desc):"memory");','emu_pick_put(desc,xy,value);',1)
+        # Colour form 2's two waits around its permutes: nothing to wait for here.
+        t=must(t,'__asm__ volatile("s_waitcnt_vscnt null, 0x0" ::: "memory");','',1)
+        t=must(t,'__asm__ volatile("s_waitcnt_vscnt null, 0x0" :: "v"(ar),"v"(ag),"v"(ab),"v"(br),"v"(bg),"v"(bb):"memory");','',1)
         t=must(t,'__builtin_powf(','emu_pick_pow(',3)
         t=must(t,'__atomic_fetch_add(extras+K_TOTAL_WORD,bad,__ATOMIC_RELAXED)','(++emu::st().atomics,__atomic_fetch_add(extras+K_TOTAL_WORD,bad,__ATOMIC_RELAXED))',1)
         t=must(t,'__atomic_fetch_add(extras+K_FRAME_WORD,bad,__ATOMIC_RELAXED)','(++emu::st().atomics,__atomic_fetch_add(extras+K_FRAME_WORD,bad,__ATOMIC_RELAXED))',1)

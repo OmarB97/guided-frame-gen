@@ -37,7 +37,7 @@ NEED_MAX = 4         # names in one "_requires" list (the helper's limit)
 ENTRY = {'hook': 6, 'setup': 7, 'run': 8, 'count': 12}   # entry numbers, the same in every file (counted from 0)
 # The 40 fps sender (../stub40/out): the files made from it, each (file tag, words for the title, kind of switch
 # entry). The switch is one byte the sender reads on every hooked flip: 0 the game's own picture, 1 to 6 one picture
-# of ours by a table of weights, 7 and 8 two pick pictures per game frame, 9 and 10 with HUD records, 11 to 14 with
+# of ours by a table of weights, 7 and 8 two pick pictures per game frame, 9 and 10 with HUD records, 11 to 18 with
 # the sender's second pieces pass, which can make the pick pictures without the HUD.
 #   'value'  the byte follows the "pieces" field of the PC's heartbeat; needs helper patch 0006 as well.
 # Its code is written in four places (see CODE_KEEP_OUT and CODE_KEEP_OUT_40 below).
@@ -45,7 +45,7 @@ PIECES_FILES = {'scene': (('pieces2-scene-value', 'two pick pictures without HUD
 # The console's helper is known to take a title of 47 characters; a longer one is not known to work.
 assert len(PIECES_FILES['scene'][0][1]) <= 47, 'the title is longer than the helper is known to take'
 # The largest value of the switch byte the sender knows.
-PIECES_MAX = {'scene': 14}
+PIECES_MAX = {'scene': 18}
 # Our code may be written from here up to the end of the game's code area, and nowhere else. Inside that stretch the
 # public fps unlocker (v1.20, v1.21) keeps 111 bytes of its own code at 8F69500: no file of ours writes there. It
 # tests exactly those 111 bytes before it uses the place, so code of ours on either side does not disturb it.

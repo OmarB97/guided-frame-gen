@@ -581,7 +581,7 @@ static void pieces2_cases(void){
         case 2:c->f.screen_w=1920;c->f.screen_h=1080;break;
         case 3:screens[0].data=0;break;
         case 4:screens[0].data=(void*)(UINT64_C(0x7a5bc3d10000)+0x100);break;
-        case 5:c->f.pieces_request=15;break;
+        case 5:c->f.pieces_request=19;break;
         default:c->f.pieces_request=255;break;}
         for(unsigned g=0;g<M40_TABLES;++g)pplain2(c,k==1?5u:0u);
         screens[0].data=(void*)UINT64_C(0x7a5bc3d10000);pend(c);}
@@ -629,6 +629,15 @@ static uint8_t *scene_now(PCase *c){
     const uintptr_t rt=*(uintptr_t*)(c->f.base+M40_SCENE_SLOT),tex=*(uintptr_t*)(rt+8),mem=*(uintptr_t*)(tex+0x28);return (uint8_t*)*(uintptr_t*)(mem+0x18);
 }
 #endif
+/* What the sender must give for a switch value of two pick pictures, written out value by value: the form word
+ * (bit 1 two pictures, bit 0 colour form 1 for the even values, bit 2 colour form 2 for 15 to 18), and the mode
+ * word of the scene build's own pass with both pictures found (63 pick pictures without the HUD, 31 the check alone). */
+static uint32_t form_of(unsigned req){
+    static const uint8_t forms[19]={0,0,0,0,0,0,0,2,3,2,3,2,3,2,3,6,7,6,7};assert(req>=7&&req<=18);return forms[req];
+}
+static uint32_t scene_mode_of(unsigned req){
+    static const uint8_t modes[19]={0,0,0,0,0,0,0,0,0,0,0,63,63,31,31,63,63,31,31};assert(req<=18);return modes[req];
+}
 /* A group of two pick pictures: checks the passes, the two outputs, the weights, the form word, the header and the flips. */
 static void pgroup3_(PCase *c,uint32_t idx,size_t room,int line){(void)line;
     MdState *s=c->s;M40Dynamic *d=&s->d;const unsigned page=d->groups%M40_TABLES,bank=page%M40_BANKS;
@@ -637,11 +646,11 @@ static void pgroup3_(PCase *c,uint32_t idx,size_t room,int line){(void)line;
         pica=(uintptr_t)d->runtime->images[bank*2].data;
     const uint32_t shown=2u+2u*M40_BANKS+page%M40_PIECE_BANKS;const uint32_t *od=s->profile.out_desc;
     unsigned f0=flip_calls,pf=d->pieces_flips,pr=d->pieces_refused,dis=d->dispatches,fl=d->flips,gr=d->groups;const unsigned sc=safe_calls;
-    assert(c->f.pieces_request>=7&&c->f.pieces_request<=14&&idx<2&&f0/2u%M40_BANKS==bank);
+    assert(c->f.pieces_request>=7&&c->f.pieces_request<=18&&idx<2&&f0/2u%M40_BANKS==bank);
 #if M40_SCENE
     uint8_t list0[0x98];memcpy(list0,t+0xa80,sizeof list0);   /* the scene pass's two descriptors and, at +0xb00, its three pointers, before the call */
     const uint32_t a48=word(t+0xa48);                         /* the scene pass's frame counter word */
-    /* 11 to 14: the scene build's own pieces pass, queued twice in the group */
+    /* 11 to 18: the scene build's own pieces pass, queued twice in the group */
     const unsigned twice=c->f.pieces_request>10u;
 #else
     enum {twice=0};
@@ -652,7 +661,7 @@ static void pgroup3_(PCase *c,uint32_t idx,size_t room,int line){(void)line;
     /* the data picture's flip and A's flip (the mock checks the two indices and their order), both before the game's */
     assert(flip_calls==f0+2&&data_flips_at_game_flip==flip_calls&&d->groups==gr+1&&d->flips==fl+2);
     /* six data passes: gather, encode, scan, copy, header check, wire; no base pass. The order, read from the
-     * dispatched bytes. 7 to 10: the six, the four words, the pieces pass (the old program's). 11 to 14 (scene
+     * dispatched bytes. 7 to 10: the six, the four words, the pieces pass (the old program's). 11 to 18 (scene
      * build), whatever the packet mode word comes out as: gather, encode, the four words, the scene build's own
      * pieces pass, then scan, copy, header check, wire, then the same pieces pass once more. */
     assert(pused()==(6+twice)*MD_PASS_BYTES+16+MD_PASS_BYTES&&d->dispatches==dis+7+twice);
@@ -687,19 +696,19 @@ static void pgroup3_(PCase *c,uint32_t idx,size_t room,int line){(void)line;
      * +0x80, or 7 when the picture is not there or not the probe's; the encode pass's last argument points at +0x80. */
     const unsigned asked=c->f.pieces_request>8u;
 #if M40_SCENE
-    /* 11 to 14, with the HUD picture found: the game's picture without the HUD, found and the probe's: mode word 63
-     * (11, 12: pick pictures without the HUD asked for) or 31 (13, 14: the check alone), and this frame's two
+    /* 11 to 18, with the HUD picture found: the game's picture without the HUD, found and the probe's: mode word 63
+     * (11, 12, 15, 16: pick pictures without the HUD asked for) or 31 (13, 14, 17, 18: the check alone), and this frame's two
      * descriptors in the scene pass's list at +0xa80 and +0xaa0. Otherwise the word of 9 and 10 (15, or 7 without
      * the HUD picture) and the list as it was. The form word is 2 for 7, 9, 11, 13 and 3 for 8, 10, 12, 14. */
     const unsigned both=asked&&hud_expected&&c->f.pieces_request>10u&&scene_expected;
-    const uint32_t mode=!asked?3u:!hud_expected?7u:!both?15u:c->f.pieces_request<13u?63u:31u;
-    assert(word(t+0xa44)==(c->f.pieces_request&1u?2u:3u));
+    const uint32_t mode=!asked?3u:!hud_expected?7u:!both?15u:scene_mode_of(c->f.pieces_request);
+    assert(word(t+0xa44)==form_of(c->f.pieces_request));
     if(both)assert(!memcmp(t+0xa80,hud_now(c),32)&&!memcmp(t+0xaa0,scene_now(c),32));else assert(!memcmp(t+0xa80,list0,0x40));
     assert(!memcmp(t+0xac0,list0+0x40,0x58));scene_pointers(s);
 #else
     const uint32_t mode=asked?(hud_expected?15u:7u):3u;
 #endif
-    assert(word(t+0xa40)==(16u<<(8u*(3u-pos_a[n&3u])))&&word(t+0xa44)==(2u|((c->f.pieces_request-1u)&1u))&&word(t+0x224)==mode);
+    assert(word(t+0xa40)==(16u<<(8u*(3u-pos_a[n&3u])))&&word(t+0xa44)==form_of(c->f.pieces_request)&&word(t+0x224)==mode);
     {const uintptr_t at=(uintptr_t)(t+0x80);assert(word(t+0x228)==(uint32_t)at&&word(t+0x22c)==(uint32_t)(at>>32));}
     if(asked&&hud_expected)assert(!memcmp(t+0x80,hud_now(c),32));
     /* header version 5: the words of headerV5Words in the reference codec (ExtGuideSecondSlot.h), field by field */
@@ -756,13 +765,13 @@ static void hud_cases(void){
 }
 #endif
 #if M40_SCENE
-#define SCENE_SAID "scene build: nine programs, the ninth (the scene build's own pieces pass) bound on every page with its three pointers at +0xb00 (the page's descriptor list, the 32 words behind the tile encoder's directory, the packet), there after setup and after every group; switch values 11 to 14 send the passes of 9 and 10 in the order gather, encode, the four words, that pass in place of the old one (told apart by the program's address and the argument block's in the dispatched bytes), scan, copy, header check, wire, that pass again, eight passes in the room of 9 and 10, with the frame counter the scan is given also in the pass's word at +0xa48 in every group, the packet mode word 63 for 11 and 12 and 31 for 13 and 14, and this frame's descriptors of the HUD picture and of the game's picture without the HUD in the pass's list; that picture missing, without memory, of another size, kind of values, width or channel order: mode word 15, the list's old copies left as they were, the same pass; the HUD picture missing or not the probe's: mode word 7, nothing copied, the other picture's root never read; 0 to 10 as in the HUD build, with the old pass, the list never written and that root never read; every refusal with 11 to 14 gives level 2's group, a refused data flip the game's picture, a refused A flip A on the game's flip; 15 is refused; "
+#define SCENE_SAID "scene build: nine programs, the ninth (the scene build's own pieces pass) bound on every page with its three pointers at +0xb00 (the page's descriptor list, the 32 words behind the tile encoder's directory, the packet), there after setup and after every group; switch values 11 to 18 send the passes of 9 and 10 in the order gather, encode, the four words, that pass in place of the old one (told apart by the program's address and the argument block's in the dispatched bytes), scan, copy, header check, wire, that pass again, eight passes in the room of 9 and 10, with the frame counter the scan is given also in the pass's word at +0xa48 in every group, the packet mode word 63 for 11, 12, 15 and 16 and 31 for 13, 14, 17 and 18, the form word 2 or 3 for 11 to 14 as for 7 to 10 and 6 or 7 (colour form 2) for 15 to 18, and this frame's descriptors of the HUD picture and of the game's picture without the HUD in the pass's list; that picture missing, without memory, of another size, kind of values, width or channel order: mode word 15, the list's old copies left as they were, the same pass; the HUD picture missing or not the probe's: mode word 7, nothing copied, the other picture's root never read; 0 to 10 as in the HUD build, with the old pass, the list never written and that root never read; every refusal with 11 to 18 gives level 2's group, a refused data flip the game's picture, a refused A flip A on the game's flip; 19 is refused; "
 /* What stands at a root that must not be followed: the first read through it stops the test. */
 #define SCENE_NO_ROOT ((uintptr_t)1)
 static const uint8_t *scene_page(PCase *c){return (const uint8_t*)M40_SYS(&c->s->d)->setup.table.va+(c->s->d.groups%M40_TABLES)*0x1000u;}
 static void scene_cases(void){
     /* 1. Each of the four values over a wrap of the counter; both descriptors change from frame to frame and the copies follow. */
-    for(unsigned req=11;req<=14;++req){
+    for(unsigned req=11;req<=18;++req){
         PCase *c=pbegin();pwarm(c);c->f.pieces_request=(uint8_t)req;c->s->d.frames=249;
         for(unsigned g=0;g<12;++g){
             hud_now(c)[0]=(uint8_t)(g+1);hud_now(c)[28]=(uint8_t)(g*7);scene_now(c)[0]=(uint8_t)(g*3+2);scene_now(c)[24]=(uint8_t)(g*5+1);
@@ -771,7 +780,7 @@ static void scene_cases(void){
     /* 2. Asked for, the HUD picture there, and the picture without the HUD is not there or not the probe's: mode word
      * 15 on every page, the scene build's pass still the one dispatched, the old copies in its list left as they were
      * (the HUD descriptor goes on changing, and only its copy for the encode pass follows); back again: 63 or 31. */
-    for(unsigned req=11;req<=14;++req)for(unsigned k=0;k<6;++k){
+    for(unsigned req=11;req<=18;++req)for(unsigned k=0;k<6;++k){
         PCase *c=pbegin();pwarm(c);c->f.pieces_request=(uint8_t)req;uint8_t *h=hud_now(c),*n=scene_now(c);uint8_t keeph[32],keepn[32];memcpy(keeph,h,32);memcpy(keepn,n,32);
         uintptr_t *root=(uintptr_t*)(c->f.base+M40_SCENE_SLOT),*tex=(uintptr_t*)*(uintptr_t*)(*root+8);const uintptr_t was=*root,mem=tex[5];
         for(unsigned g=0;g<M40_TABLES;++g)pgroup3(c,g&1u);
@@ -787,12 +796,12 @@ static void scene_cases(void){
             h[28]=(uint8_t)(g+1);pgroup3(c,g&1u);
             assert(word(t+0x224)==15u&&!memcmp(t+0x80,h,32)&&!memcmp(t+0xa80,keeph,32)&&!memcmp(t+0xaa0,keepn,32)&&memcmp(t+0x80,t+0xa80,32));}
         scene_expected=1;*root=was;tex[5]=mem;memcpy(n,keepn,32);
-        for(unsigned g=0;g<M40_TABLES;++g){const uint8_t *t=scene_page(c);pgroup3(c,g&1u);assert(word(t+0x224)==(req<13u?63u:31u)&&!memcmp(t+0xa80,h,32));}
+        for(unsigned g=0;g<M40_TABLES;++g){const uint8_t *t=scene_page(c);pgroup3(c,g&1u);assert(word(t+0x224)==scene_mode_of(req)&&!memcmp(t+0xa80,h,32));}
         pend(c);}
     /* 3. Asked for, and the HUD picture is not there or not of its kind: mode word 7 as with 9 and 10, nothing copied,
      * and the other picture's root is not read (k 0: it cannot be followed; k 1: it holds a newer descriptor that
      * would show in the list). The scene build's pass is still the one dispatched. Back again: 63 or 31. */
-    for(unsigned req=11;req<=14;++req)for(unsigned k=0;k<2;++k){
+    for(unsigned req=11;req<=18;++req)for(unsigned k=0;k<2;++k){
         PCase *c=pbegin();pwarm(c);c->f.pieces_request=(uint8_t)req;uint8_t *h=hud_now(c),*n=scene_now(c);uint8_t keeph[32],keepn[32];memcpy(keeph,h,32);memcpy(keepn,n,32);
         uintptr_t *hroot=(uintptr_t*)(c->f.base+M40_HUD_SLOT),*nroot=(uintptr_t*)(c->f.base+M40_SCENE_SLOT);const uintptr_t hwas=*hroot,nwas=*nroot;
         for(unsigned g=0;g<M40_TABLES;++g)pgroup3(c,g&1u);
@@ -801,17 +810,18 @@ static void scene_cases(void){
         for(unsigned g=0;g<2*M40_TABLES;++g){const uint8_t *t=scene_page(c);
             pgroup3(c,g&1u);assert(word(t+0x224)==7u&&!memcmp(t+0x80,keeph,32)&&!memcmp(t+0xa80,keeph,32)&&!memcmp(t+0xaa0,keepn,32));}
         hud_expected=1;*hroot=hwas;*nroot=nwas;memcpy(h,keeph,32);
-        for(unsigned g=0;g<M40_TABLES;++g){const uint8_t *t=scene_page(c);pgroup3(c,g&1u);assert(word(t+0x224)==(req<13u?63u:31u)&&!memcmp(t+0xaa0,n,32));}
+        for(unsigned g=0;g<M40_TABLES;++g){const uint8_t *t=scene_page(c);pgroup3(c,g&1u);assert(word(t+0x224)==scene_mode_of(req)&&!memcmp(t+0xaa0,n,32));}
         pend(c);}
-    /* 4. The value changes between consecutive flips, all fifteen values: the right pass and mode word for each (0 to 6
-     * mode word 1; 7 and 8 mode word 3 and 9 and 10 mode word 15, with the old pass; 11 to 14 with the scene build's),
-     * and what an earlier group left in the scene pass's list stays until the next group with 11 to 14 on that page. */
+    /* 4. The value changes between consecutive flips, all nineteen values: the right pass and mode word for each (0 to 6
+     * mode word 1; 7 and 8 mode word 3 and 9 and 10 mode word 15, with the old pass; 11 to 18 with the scene build's),
+     * and what an earlier group left in the scene pass's list stays until the next group with 11 to 18 on that page. */
     {PCase *c=pbegin();pwarm(c);c->s->d.frames=250;unsigned seen=0;
-     static const uint8_t sw[]={11,7,12,0,5,13,14,1,10,12,9,8,3,11,0,6,13,4,2,14,10,11,9,12,7,14,8,13,0,11,11,12,10,13,9,14,14,6,12,1};
+     static const uint8_t sw[]={11,7,12,0,5,13,14,1,10,12,9,8,3,11,0,6,13,4,2,14,10,11,9,12,7,14,8,13,0,11,11,12,10,13,9,14,14,6,12,1,
+                               16,12,15,0,18,7,17,14,16,16,10,18,13,15,4,17,11,18,16,12,8,15,17,2};
      for(unsigned i=0;i<sizeof sw;++i){const uint8_t *t=scene_page(c);
         c->f.pieces_request=sw[i];seen|=1u<<sw[i];hud_now(c)[28]=(uint8_t)(i*7+1);scene_now(c)[24]=(uint8_t)(i*5+2);
         if(sw[i]>6)pgroup3(c,i&1u);else{if(sw[i])pgroup2(c,i&1u);else pplain2(c,i&1u);assert(word(t+0x224)==1u);}}
-     assert(seen==0x7fffu);pend(c);}
+     assert(seen==0x7ffffu);pend(c);}
     /* 5. The values 0 to 10 in the scene build: the root of the picture without the HUD cannot be followed here, so a
      * single read through it stops the test; the scene pass's list stays empty on every page. */
     {PCase *c=pbegin();pwarm(c);c->s->d.frames=250;uintptr_t *nroot=(uintptr_t*)(c->f.base+M40_SCENE_SLOT);const uintptr_t nwas=*nroot;*nroot=SCENE_NO_ROOT;
@@ -821,9 +831,9 @@ static void scene_cases(void){
      for(unsigned page=0;page<M40_TABLES;++page){const uint8_t *t=(const uint8_t*)M40_SYS(&c->s->d)->setup.table.va+page*0x1000u;
         for(unsigned i=0xa80;i<0xac0;++i)assert(!t[i]);}
      *nroot=nwas;pend(c);}
-    /* 6. Asked for with 11 to 14, but refused: level 2's plain group (seven passes, plain base header, mode word 1),
+    /* 6. Asked for with 11 to 18, but refused: level 2's plain group (seven passes, plain base header, mode word 1),
      * nothing of the scene pass's list or pointers written (pplain keeps them), one case each. */
-    for(unsigned req=11;req<=14;++req)for(unsigned k=0;k<6;++k){
+    for(unsigned req=11;req<=18;++req)for(unsigned k=0;k<6;++k){
         PCase *c=pbegin();pwarm(c);c->f.pieces_request=(uint8_t)req;c->s->d.frames=253;M40Dynamic *d=&c->s->d;
         for(unsigned g=0;g<M40_TABLES;++g)pgroup3(c,g&1u);
         uint32_t idx=0;unsigned reason=0;
@@ -831,7 +841,7 @@ static void scene_cases(void){
         case 0:idx=5;reason=M40_PIECES_INDEX;break;
         case 1:c->f.screen_w=1920;c->f.screen_h=1080;reason=M40_PIECES_SIZE;break;
         case 2:screens[0].data=0;reason=M40_PIECES_ADDRESS;break;
-        case 3:c->f.pieces_request=15;reason=M40_PIECES_VALUE;break;
+        case 3:c->f.pieces_request=19;reason=M40_PIECES_VALUE;break;
         case 4:queue_rc_next=(int)0x80290012u;reason=M40_PIECES_QUEUE;break;
         default:reason=M40_PIECES_SAFE;break;}
         for(unsigned g=0;g<M40_TABLES;++g){const uint8_t *t=scene_page(c);
@@ -840,7 +850,7 @@ static void scene_cases(void){
         screens[0].data=(void*)UINT64_C(0x7a5bc3d10000);queue_rc_next=0;pend(c);}
     /* 7. A refused flip of the data picture: the game's own picture. A refused flip of A: the game's flip shows A, and
      * the pass that made it was the scene build's. As with 7 and 8. */
-    for(unsigned req=11;req<=14;++req){
+    for(unsigned req=11;req<=18;++req){
         PCase *c=pbegin();pwarm(c);M40Dynamic *d=&c->s->d;c->f.pieces_request=(uint8_t)req;fail_data_flip=1;
         expect_two=1;uint32_t *rv=pcall(c,1,sizeof commands,1);expect_two=0;
         assert(rv&&*rv==2&&!fail_data_flip&&d->status==0&&!d->runtime->stop&&d->refusals==1&&d->slow_hold==M40_REFUSE_HOLD&&d->pieces_flips==0&&flip_calls==0);pend(c);
@@ -850,12 +860,12 @@ static void scene_cases(void){
         assert(rv&&*rv==2&&!fail_second_flip&&d->status==0&&!d->runtime->stop&&d->refusals==1&&d->pieces_flips==1&&flip_calls==1&&d->flips==1);
         assert(pused()==7*MD_PASS_BYTES+16+MD_PASS_BYTES);
         pieces_pass_is(c->s,page,commands+2*MD_PASS_BYTES+16+MD_PRE_BYTES,S2_PICK_SCENE_INDEX);pieces_pass_is(c->s,page,commands+7*MD_PASS_BYTES+16+MD_PRE_BYTES,S2_PICK_SCENE_INDEX);
-        assert(word((const uint8_t*)M40_SYS(d)->setup.table.va+page*0x1000u+0x224)==(req<13u?63u:31u));
+        assert(word((const uint8_t*)M40_SYS(d)->setup.table.va+page*0x1000u+0x224)==scene_mode_of(req));
         pstop(c,0);assert(d->pieces_flips==1&&d->status==0&&d->slow_hold==M40_REFUSE_HOLD-1);pend(c);}
-    /* 8. Room: a group with 11 to 14 queues eight passes (no base pass, its own pieces pass twice) in the room that
+    /* 8. Room: a group with 11 to 18 queues eight passes (no base pass, its own pieces pass twice) in the room that
      * is asked for seven data passes and one pieces pass: refused 4 bytes short of it; with exactly that room it
      * runs, and its passes and four words fill their part of it to the byte (what is left is the four flips'). */
-    for(unsigned req=11;req<=14;++req){
+    for(unsigned req=11;req<=18;++req){
         const size_t need=7*MD_PASS_BYTES+3*64*4+MD_PASS_BYTES+16+64*4;
         PCase *c=pbegin();pwarm(c);M40Dynamic *d=&c->s->d;c->f.pieces_request=(uint8_t)req;
         uint32_t *rv=pcall(c,1,need-4,1);
@@ -885,7 +895,7 @@ static void two_cases(void){
         case 0:idx=5;reason=M40_PIECES_INDEX;break;
         case 1:c->f.screen_w=1920;c->f.screen_h=1080;reason=M40_PIECES_SIZE;break;
         case 2:screens[0].data=0;reason=M40_PIECES_ADDRESS;break;
-        case 3:c->f.pieces_request=15;reason=M40_PIECES_VALUE;break;
+        case 3:c->f.pieces_request=19;reason=M40_PIECES_VALUE;break;
         case 4:queue_rc_next=(int)0x80290012u;reason=M40_PIECES_QUEUE;break;
         case 5:c->f.pieces_request=0;break;
         default:reason=M40_PIECES_SAFE;break;}
@@ -936,7 +946,7 @@ static void pieces_cases(void){
         case 1:c->f.screen_w=1920;c->f.screen_h=1080;reason=M40_PIECES_SIZE;break;
         case 2:screens[0].data=0;reason=M40_PIECES_ADDRESS;break;
         case 3:screens[0].data=(void*)(UINT64_C(0x7a5bc3d10000)+0x100);reason=M40_PIECES_ADDRESS;break;
-        default:c->f.pieces_request=15;reason=M40_PIECES_VALUE;break;}
+        default:c->f.pieces_request=19;reason=M40_PIECES_VALUE;break;}
         pplain(c,idx);
         assert(c->s->d.pieces_refused==1&&c->s->d.pieces_reason==reason&&c->s->d.pieces_flips==0);
         screens[0].data=(void*)UINT64_C(0x7a5bc3d10000);pend(c);}

@@ -1,9 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
-// The scene build's pieces pass (console/packer/slot2_pick.cl, switch values 11 to 14), run lane by lane from its
+// The scene build's pieces pass (console/packer/slot2_pick.cl, switch values 11 to 18), run lane by lane from its
 // own source against a reference that is NOT taken from that source:
 //   - the mix and colour form 1: the header comment of console/packer/pieces_pick2_cs.s, in 64-bit whole numbers
 //     (pick_vs_asm.py also runs the assembled pieces_pick2_cs program itself on the same picture);
+//   - colour form 2 (form word bit 2, switch values 15 to 18), written out here from the picture
+//     alone: a pixel of a pick picture takes the mean colour of ONE block of its group of 2 x 2 (the block at the
+//     place its picture's pick has in a block) and keeps the brightness of its own mix;
 //   - the pick under HUD: "Frames A and B" of docs/data-format.md (the matrix Mscene) and SMPTE ST 2084
 //     from its rational constants, in double precision, 10 bits, WITHOUT the floor of 0.00264 nits;
 //   - the check: blend rule 1 of docs/data-format.md (white 260 nits, exponent 0.66, the floor), a HUD pixel more
@@ -16,7 +19,7 @@
 //   1. First run, not bound (mode word without bit 4): both pick pictures are the plain arithmetic bit for bit,
 //      form words 2 and 3, all four pick positions and two soft sets of weights; the HUD picture and the picture
 //      without the HUD are never read (the hooks stop the run), the two count words are not touched.
-//   2. First run, bound, pictures without the HUD not asked for (mode word 31, values 13 and 14): the pictures
+//   2. First run, bound, pictures without the HUD not asked for (mode word 31, values 13, 14, 17 and 18): the pictures
 //      are still the plain arithmetic bit for bit, and the check's count is added to the total (word 31) and to
 //      this frame's own count (word 30), the same number.
 //   3. First run, mode word 63, whatever the old header says (bit 2 of byte 48 set, clear, "all interface",
@@ -34,6 +37,11 @@
 //   6. Second run, mode word 63 and the scan left bit 2 clear (a count over its limit; "all interface"): both
 //      pictures are stored again and are the plain arithmetic bit for bit, form words 2 and 3; the HUD picture
 //      and the picture without the HUD are never read, the two count words are not touched.
+//   7. Colour form 2 (form words 6 and 7, which mean the same): the first run not bound, the first run with mode
+//      word 31 (the count as before), the first run with mode word 63 (on the picks the program really used) and
+//      the second run that stores again: both pictures are the reference bit for bit at all four pick positions,
+//      and all 64 threads of a group reach the permutes together (the emulator stops a run where they do not).
+//      Every case of 1 to 6 runs with form words 2 and 3 as before: without bit 2 nothing changed.
 // "pick gpu": the powers worked out as the console GPU does (logarithm, multiply, exponent in single precision).
 // "pick rough": the same with each logarithm and each exponent up to 8 single-precision steps off, either way
 // (a logarithm of exactly 0 and the exponent of it, 1, stay exact: under solid HUD nothing of the scene shows).
@@ -119,15 +127,23 @@ Under under(uint32_t layer,const float* s){
     return u;
 }
 // The plain arithmetic of the pieces program: one picture for the weights as given (the caller turns them round
-// for the second). colour: colour form 1.
-std::vector<uint32_t> mixRef(const std::vector<uint32_t>& src,const std::array<unsigned,4>& w,bool colour,uint64_t* fellBack=nullptr){
-    std::vector<uint32_t> out(size_t(PW/2)*(PH/2));
+// for the second). colour: colour form 1. carried: colour form 2, for a picture that picks one pixel of each block
+// (one weight 16): the colour is that of the block at the pick's place in the pixel's group of 2 x 2.
+std::vector<uint32_t> mixRef(const std::vector<uint32_t>& src,const std::array<unsigned,4>& w,bool colour,uint64_t* fellBack=nullptr,bool carried=false){
+    std::vector<uint32_t> out(size_t(PW/2)*(PH/2));unsigned k=0;
+    if(carried){while(k<4&&w[k]!=16u)++k;if(k==4)stop("the reference of colour form 2 needs a picture that picks one pixel");}
     for(unsigned y=0;y<PH/2;++y)for(unsigned x=0;x<PW/2;++x){
         int64_t sum[3]={0,0,0},m8[3]={8,8,8},o[3];
         for(unsigned i=0;i<4;++i){const uint32_t p=src[size_t(2*y+(i>>1))*PW+2*x+(i&1u)];
             for(unsigned ch=0;ch<3;++ch){const int64_t v=(p>>(10*ch))&1023u;sum[ch]+=v;m8[ch]+=int64_t(w[i])*v;}}
         for(unsigned ch=0;ch<3;++ch)o[ch]=m8[ch]>>4;
-        if(colour){
+        if(carried){
+            const unsigned bx=(x&~1u)+(k&1u),by=(y&~1u)+(k>>1);
+            for(unsigned ch=0;ch<3;++ch)sum[ch]=0;
+            for(unsigned i=0;i<4;++i){const uint32_t p=src[size_t(2*by+(i>>1))*PW+2*bx+(i&1u)];
+                for(unsigned ch=0;ch<3;++ch)sum[ch]+=(p>>(10*ch))&1023u;}
+        }
+        if(colour||carried){
             const int64_t d=4304*(m8[0]-4*sum[0])+11108*(m8[1]-4*sum[1])+972*(m8[2]-4*sum[2]);int64_t cand[3];bool in=true;
             for(unsigned ch=0;ch<3;++ch){cand[ch]=(65536*sum[ch]+d)>>18;in=in&&cand[ch]>=0&&cand[ch]<=1023;}
             if(in)for(unsigned ch=0;ch<3;++ch)o[ch]=cand[ch];else if(fellBack)++*fellBack;
@@ -278,8 +294,8 @@ int pick_main(int argc,char** argv){
     uint64_t fellBack=0,runs=0;
     const auto plain=[&](const std::array<unsigned,4>& w,uint32_t form,uint32_t mode,uint32_t byte48,uint32_t start,bool counted,Header how=Header::Before){
         const Result r=run(packed(w),form,mode,byte48,start,how);++runs;
-        same(r.b,mixRef(game,w,form&1u,&fellBack),where("picture B is not the plain arithmetic",packed(w),form,mode,byte48));
-        same(r.a,mixRef(game,turned(w),form&1u,&fellBack),where("picture A is not the plain arithmetic",packed(w),form,mode,byte48));
+        same(r.b,mixRef(game,w,form&1u,&fellBack,form&4u),where("picture B is not the plain arithmetic",packed(w),form,mode,byte48));
+        same(r.a,mixRef(game,turned(w),form&1u,&fellBack,form&4u),where("picture A is not the plain arithmetic",packed(w),form,mode,byte48));
         if(counted){
             if(r.layerReads!=uint64_t(PW)*PH||r.sceneReads!=gHudPixels)
                 stop(where("the check did not read the HUD picture everywhere and the picture without the HUD under HUD only",packed(w),form,mode,byte48));
@@ -294,7 +310,18 @@ int pick_main(int argc,char** argv){
         plain(picks[1],3u,15u,5u,0u,false);plain(picks[2],2u,7u,0u,0u,false,Header::Zero1);
         if(!fellBack)stop("colour form 1 never had to send the mix: the case is not reached");
     }
-    // 2. First run, bound, not asked for (values 13 and 14): the plain arithmetic, and the count is added to both words.
+    // 7. Colour form 2, first run: not bound (both form words, the four pick positions), and with mode word 31.
+    // The case must be a real one: form 2's picture differs from form 1's nearly everywhere on this picture.
+    uint64_t fellBack2=0,carriedOther=0;
+    {const auto one=mixRef(game,picks[1],true),two=mixRef(game,picks[1],true,&fellBack2,true);
+     for(size_t i=0;i<one.size();++i)carriedOther+=one[i]!=two[i];
+     if(carriedOther<one.size()/2||!fellBack2)stop("colour form 2's test picture does not reach its cases");}
+    plain(picks[1],7u,15u,1u,0u,false);plain(picks[2],6u,31u,1u,3u,true,Header::Fresh);
+    if(all){
+        for(uint32_t form:{6u,7u})for(const auto& w:picks)if(!(form==7u&&w==picks[1]))plain(w,form,15u,1u,0x12345678u,false);
+        plain(picks[0],7u,31u,5u,0xfffffff0u,true);plain(picks[3],7u,31u,1u,0u,true,Header::Zero1);
+    }
+    // 2. First run, bound, not asked for (values 13, 14, 17 and 18): the plain arithmetic, and the count is added to both words.
     plain(picks[0],2u,31u,1u,0u,true);
     if(all){plain(picks[2],3u,31u,1u,0xfffffff0u,true);plain(picks[3],2u,31u,5u,5u,true,Header::Fresh);plain(softB,3u,31u,5u,0u,true,Header::Zero1);}
     if(all){
@@ -308,6 +335,7 @@ int pick_main(int argc,char** argv){
         // 2): the plain arithmetic again, nothing else read (the hooks stop the run), nothing counted (run() stops).
         plain(picks[0],2u,63u,1u,9u,false,Header::Own);plain(picks[3],3u,63u,1u,9u,false,Header::Own);
         plain(picks[2],2u,63u,2u,9u,false,Header::Own);plain(softB,3u,63u,2u,0xfffffff0u,false,Header::Own);
+        plain(picks[1],7u,63u,1u,9u,false,Header::Own);plain(picks[2],6u,63u,2u,9u,false,Header::Own);
     }
     // 3. First run, mode word 63, form word 2, the four pick positions: B is pixel k of each block and A the opposite
     // one, whatever the old header says: bit 2 set, clear, "all interface", memory never written.
@@ -343,21 +371,24 @@ int pick_main(int argc,char** argv){
         const auto onUsed=[&](const std::array<unsigned,4>& w,uint32_t form){
             const Result r=run(packed(w),form,63u,1u,0u,form&1u?Header::Before:Header::Zero1);++runs;
             if(r.added!=gExpected)stop("the check's count, colour form or soft weights");
-            same(r.b,mixRef(used,w,form&1u,&fellBack),where("picture B without the HUD is not the arithmetic on the picks",packed(w),form,63u,5u));
-            same(r.a,mixRef(used,turned(w),form&1u,&fellBack),where("picture A without the HUD is not the arithmetic on the picks",packed(w),form,63u,5u));
+            same(r.b,mixRef(used,w,form&1u,&fellBack,form&4u),where("picture B without the HUD is not the arithmetic on the picks",packed(w),form,63u,5u));
+            same(r.a,mixRef(used,turned(w),form&1u,&fellBack,form&4u),where("picture A without the HUD is not the arithmetic on the picks",packed(w),form,63u,5u));
         };
-        onUsed(picks[1],3u);
-        if(all){onUsed(picks[0],3u);onUsed(picks[2],3u);onUsed(picks[3],3u);onUsed(softA,2u);onUsed(softB,3u);}
+        onUsed(picks[1],3u);onUsed(picks[3],7u);
+        if(all){onUsed(picks[0],3u);onUsed(picks[2],3u);onUsed(picks[3],3u);onUsed(softA,2u);onUsed(softB,3u);
+            onUsed(picks[0],7u);onUsed(picks[1],6u);onUsed(picks[2],7u);}
     }
     std::printf("PASS pick_scene, powers %s: %llu runs of 1920 x 1080; %sfirst run, not bound or mode word 31: both pictures the plain arithmetic bit for bit; "
         "first run, mode word 63, whatever the old header says: in both pictures, every pick position, a pixel without HUD is the game's own bit for bit and a pixel under HUD is within %.3f codes "
-        "of the double-precision pick (%llu of %llu colour values not the nearest code)%s; %sthe check adds %llu each time to the total and to the frame's own count "
+        "of the double-precision pick (%llu of %llu colour values not the nearest code)%s; colour form 2 (form words 6 and 7), not bound, mode word 31%s: both pictures the reference "
+        "bit for bit (it differs from colour form 1 at %llu of %llu pixels of a picture); %sthe check adds %llu each time to the total and to the frame's own count "
         "(reference: %llu of %llu HUD pixels more than 4 codes off; %llu of the others exactly 4 off and %llu of the counted exactly 5 off in a colour, "
         "the rest at most 2.6 or at least 5.6); scene brighter than the curve under %llu of them\n",
         how=="exact"?"exact":how=="gpu"?"as the console GPU works them out":"as the console GPU, each logarithm and exponent up to 8 single-precision steps off",
         (unsigned long long)runs,all?"":"(short list) ",worst,(unsigned long long)notNearest,(unsigned long long)(under0*3),
         gPow!=2?", A the very values of B's blocks, the other weights and colour form 1 exact on them":"",
-        all?"second run (the header is the group's own): bit 2 set, or mode word 31, 15 or 7: no picture read or stored, no word changed; mode word 63 without bit 2: both pictures the plain arithmetic bit for bit again, no other picture read, nothing counted; ":"",
+        gPow!=2?" and mode word 63":"",(unsigned long long)carriedOther,(unsigned long long)(size_t(PW/2)*(PH/2)),
+        all?"second run (the header is the group's own): bit 2 set, or mode word 31, 15 or 7: no picture read or stored, no word changed; mode word 63 without bit 2: both pictures the plain arithmetic bit for bit again (colour form 2 as well), no other picture read, nothing counted; ":"",
         (unsigned long long)gExpected,(unsigned long long)gExpected,(unsigned long long)gHudPixels,(unsigned long long)gAtFour,(unsigned long long)gAtFive,(unsigned long long)gOverPixels);
     return 0;
 }

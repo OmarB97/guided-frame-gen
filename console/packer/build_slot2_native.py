@@ -35,7 +35,7 @@ SOURCES = (('slot2_encode.cl', ('encode_tiles',)),
            ('slot2_gather.cl', ('gather_tiles',)),
            ('slot2_packet.cl', ('scan_tiles', 'copy_tiles', 'header_crc')),
            ('slot2_wire.cl', ('write_wire',)),
-           # the pieces pass for pick pictures without the HUD (switch values 11 to 14)
+           # the pieces pass for pick pictures without the HUD (switch values 11 to 18)
            ('slot2_pick.cl', ('pick_scene',)))
 END_OF_PROGRAM = bytes.fromhex('000081bf')
 

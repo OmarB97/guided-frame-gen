@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
-// The pieces pass for two pick pictures, compiled from C: the scene build's switch values 11 to 14
+// The pieces pass for two pick pictures, compiled from C: the scene build's switch values 11 to 18
 // (docs/data-format.md, byte 48 bit 2). One thread per pixel of the two 1920 x 1080 pick pictures, 8 x 8 a group.
 //
 // The arithmetic is that of pieces_pick2_cs.s (form word bit 1 set: two pictures; bit 0: colour form 1) on the four
@@ -8,6 +8,15 @@
 // see-through value that is not 0, a pixel can first be replaced by the game's finished picture WITHOUT the HUD
 // (floating point, through a fixed matrix and the PQ curve, 10 bits, without the floor of 0.00264 nits: the PC's
 // rule 1 adds the floor itself). Every other pixel is the game's own, bit for bit.
+//
+// Form word bit 2 (switch values 15 to 18): colour form 2. A group is 2 x 2 pixels of a pick picture, which is four
+// blocks of the game's picture. All four pixels of a group take the colour of ONE of its blocks and keep their own
+// brightness: colour form 1's arithmetic, with that block's sum of four in place of the pixel's own block's.
+// Which block: the one at the place in the group that the picture's pick has in its block. B picks pixel (c, r) of
+// every block and carries the colour of block (c, r) of every group; A picks the opposite pixel and carries the
+// opposite block. So A and B of two game frames in a row bring the colour of all four blocks. The pick is read from
+// the weights word (bit 4 of bytes 1, 2 and 3: the sender's weights are 16 for one pixel and 0 for the others).
+// Without bit 2 the program stores what it stored before the bit existed.
 //
 // desc: the page's descriptors, 32 bytes each: 0 the game's screen picture (whole numbers), 1 output B, 2 the three
 //       words "weights", "form" and "frame" (not a descriptor), 3 output A, 4 the HUD picture, 5 the picture
@@ -81,10 +90,12 @@ K_INLINE uint k_off(float code,uint game) {
     int d=(int)k_code(code)-(int)game;
     return (uint)((d<-K_LIMIT)|(d>K_LIMIT));
 }
-// One output pixel from the sum of the four and from 8 + the weighted sum (weights in sixteenths).
+// One output pixel from a sum of four and from 8 + the weighted sum (weights in sixteenths). sum: the pixel's own
+// block's, or with colour form 2 that of the group's block this picture carries; the pixel then has that block's
+// mean colour, moved to the brightness of its own mix.
 K_INLINE uint4 k_out(uint4 sum,uint4 m8,uint form) {
     uint4 mix=m8>>4u;
-    if(form&1u){
+    if(form&5u){
         int eR=(int)m8.x-4*(int)sum.x,eG=(int)m8.y-4*(int)sum.y,eB=(int)m8.z-4*(int)sum.z,D=4304*eR+11108*eG+972*eB;
         uint r=((sum.x<<16)+(uint)D)>>18,g=((sum.y<<16)+(uint)D)>>18,b=((sum.z<<16)+(uint)D)>>18;
         if((r|g|b)<1024u){mix.x=r;mix.y=g;mix.z=b;}
@@ -132,8 +143,24 @@ __kernel void pick_scene(__constant const uint8 *desc,__global uint *extras,__gl
         uint wa=(weights>>(8u*i))&255u,wb=(weights>>(8u*(3u-i)))&255u;
         sum+=p;ma+=p*wa;mb+=p*wb;
     }
-    k_put_b(desc[1],(uint2)(x,y),k_out(sum,ma,form));
-    k_put_a(desc[3],(uint2)(x,y),k_out(sum,mb,form));
+    uint4 sa=sum,sb=sum;
+    if(form&4u){
+        // Colour form 2. The four threads of a group of 2 x 2 are the lanes base, base + 1, base + 8 and base + 9,
+        // always in one half of the 64: the permute can read the sum of the block the picture carries from the
+        // thread that has it, with no memory and no barrier. The first wait: picture reads and a branch come before
+        // these shared-memory instructions, and the compiler cannot see the reads (see k_put_a). The second: a
+        // branch and B's store come after them, and the compiler cannot see the store. It is given the six values
+        // so that it cannot be placed before any of the permutes.
+        uint off=(((weights>>12)|(weights>>28))&1u)+(((weights>>20)|(weights>>28))&1u)*8u;
+        uint base=lane&54u,lb=(base+off)*4u,la=(base+9u-off)*4u;
+        __asm__ volatile("s_waitcnt_vscnt null, 0x0" ::: "memory");
+        uint ar=__builtin_amdgcn_ds_bpermute(la,sum.x),ag=__builtin_amdgcn_ds_bpermute(la,sum.y),ab=__builtin_amdgcn_ds_bpermute(la,sum.z);
+        uint br=__builtin_amdgcn_ds_bpermute(lb,sum.x),bg=__builtin_amdgcn_ds_bpermute(lb,sum.y),bb=__builtin_amdgcn_ds_bpermute(lb,sum.z);
+        __asm__ volatile("s_waitcnt_vscnt null, 0x0" :: "v"(ar),"v"(ag),"v"(ab),"v"(br),"v"(bg),"v"(bb):"memory");
+        sa=(uint4)(ar,ag,ab,0u);sb=(uint4)(br,bg,bb,0u);
+    }
+    k_put_b(desc[1],(uint2)(x,y),k_out(sb,ma,form));
+    k_put_a(desc[3],(uint2)(x,y),k_out(sa,mb,form));
     if(bound){
         bad=s_sum(scratch,bad,lane);
         if(lane==0u&&bad){__atomic_fetch_add(extras+K_TOTAL_WORD,bad,__ATOMIC_RELAXED);__atomic_fetch_add(extras+K_FRAME_WORD,bad,__ATOMIC_RELAXED);}
