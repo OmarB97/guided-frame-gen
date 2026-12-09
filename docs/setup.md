@@ -92,19 +92,19 @@ If you'd rather build the cheat file from source, the steps are in [`console/stu
 
 ## 5a. The PC, ready-built
 
-1. Download Veyra 2.2.4 (the NVIDIA build) from [its own release page](https://github.com/Likely7/Veyra-NRVideo/releases) and unpack it.
-2. Download `guided-frame-gen-2.0-veyra-2.2.4-addon-unofficial.zip` from this project's release page and copy its contents over the Veyra folder. Say yes to replacing files. The two settings files, `extguide.ini` and `extguide-heartbeat.cfg`, come with it and end up next to `veyra_qml_ui.exe`. Don't leave out `extguide.ini`. The 4K frame and the separate HUD are switched on in there.
+1. Download Veyra 2.2.5 (the NVIDIA build) from [its own release page](https://github.com/Likely7/Veyra-NRVideo/releases) and unpack it.
+2. Download `guided-frame-gen-2.0.2-veyra-2.2.5-addon-unofficial.zip` from this project's release page and copy its contents over the Veyra folder. Say yes to replacing files. The two settings files, `extguide.ini` and `extguide-heartbeat.cfg`, come with it and end up next to `veyra_qml_ui.exe`. Don't leave out `extguide.ini`. The 4K frame and the separate HUD are switched on in there.
 3. Open `extguide-heartbeat.cfg` and put your console's address in place of `CONSOLE-ADDRESS`. Without this file the PC never tells the console it's listening, and the console never sends data.
 
 Veyra looks for a new version every time it starts, and there's no setting to stop that. If it tells you one is available, don't install it. An update puts stock Veyra back.
 
-The add-on is my build of Veyra 2.2.4 with this project's patch. It's unofficial, and Veyra's author has nothing to do with it. The patch it was built from is in [`pc/veyra-patches`](../pc/veyra-patches).
+The add-on is my build of Veyra 2.2.5 with this project's patch. It's unofficial, and Veyra's author has nothing to do with it. The patch it was built from is in [`pc/veyra-patches`](../pc/veyra-patches).
 
 ## 5b. The PC, from source
 
 Do this instead of 5a if you want to build it yourself.
 
-1. Check out Veyra at tag `v2.2.4` (commit `d4f731fe`).
+1. Check out Veyra at tag `v2.2.5` (commit `4be50a12`).
 2. Apply the patch in [`pc/veyra-patches`](../pc/veyra-patches).
 3. Build `veyra_qml_ui` the way Veyra's own documentation says. You need Visual Studio 2022 build tools, CMake, Ninja and Qt. For the 4K upscaler, pass the folder with the CUDA driver headers as `-DVEYRA_CUDA_DRIVER_INCLUDE_DIR`.
 4. Copy the two settings files, `120hz/extguide.ini` and `extguide-heartbeat.cfg`, from [`pc/settings`](../pc/settings) in this repository next to the program and fill in the console's address, as above.

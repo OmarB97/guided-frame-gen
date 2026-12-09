@@ -37,7 +37,7 @@ One real game frame, recorded off my capture card. The bottom row is put togethe
 - The HUD is sent separately and drawn on top at the end, so the mini-map and text stay put instead of getting dragged around with the scene.
 - Fast camera pans don't get brighter anymore.
 - It stays full screen when another monitor disconnects or the TV drops out for a second.
-- You don't have to build the PC side yourself. Download Veyra 2.2.4 and copy my add-on over it. It's unofficial and Veyra's author has nothing to do with it. The source is there as a patch if you'd rather build it.
+- You don't have to build the PC side yourself. Download Veyra 2.2.5 and copy my add-on over it. It's unofficial and Veyra's author has nothing to do with it. The source is there as a patch if you'd rather build it.
 
 Everything that changed is in [CHANGES.md](CHANGES.md).
 
@@ -46,7 +46,7 @@ Everything that changed is in [CHANGES.md](CHANGES.md).
 1. Grab the helper, `ps5upload.elf`, from the release page and load it in place of the stock PS5Upload one. It's PS5Upload v12.6.46 with nine small patches to its cheat engine, already built. A newer PS5Upload app will say the helper is out of date. Don't press "Update helper", that puts the stock one back. The patches are in [`helper-patches`](helper-patches) if you'd rather build it yourself.
 2. Put the fps unlocker on the console, set to 40 fps and 120 Hz.
 3. Grab the cheat file for your game version from the release page and copy it to the console. Turn on "Motion data for Veyra" once, it ships turned off.
-4. Download Veyra 2.2.4 and copy the add-on over it. The settings files come with the add-on, and you put your console's address in `extguide-heartbeat.cfg`. If Veyra tells you there's an update, don't install it.
+4. Download Veyra 2.2.5 and copy the add-on over it. The settings files come with the add-on, and you put your console's address in `extguide-heartbeat.cfg`. If Veyra tells you there's an update, don't install it.
 5. On the Elgato 4K X, set Input range to Limited.
 6. Every time you play, start the unlocker, then Veyra (1080p 119.88 Hz P010, upscaled to 4K, frame gen 3X, full screen), then the game. The data kicks in a few seconds after the game starts.
 

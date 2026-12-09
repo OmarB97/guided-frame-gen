@@ -7,7 +7,7 @@
 | Project | Author | Used for | Licence | In this repo |
 |---|---|---|---|---|
 | [PS5Upload](https://github.com/phantomptr/ps5upload) | phantomptr | The helper on the console and its cheat engine, which installs and switches the stub. | GPL-3.0-or-later | Nine patches on tag v12.6.46 in `helper-patches/`. No other PS5Upload code. |
-| [Veyra](https://github.com/Likely7/Veyra-NRVideo) | Likely7 | Capture, DLSS frame generation and display on the PC. | GPL-3.0 (Veyra states no "or later") | One patch on release v2.2.4 (commit d4f731fe): `pc/veyra-patches/`. |
+| [Veyra](https://github.com/Likely7/Veyra-NRVideo) | Likely7 | Capture, DLSS frame generation and display on the PC. | GPL-3.0 (Veyra states no "or later") | One patch on release v2.2.5 (commit 4be50a12): `pc/veyra-patches/`. |
 | [VI-Patch](https://github.com/ZiZc3/VI-Patch) | ZiZc3 | GTA VI patches we run alongside this one (no vignette, skip intro logos, weather fix, no depth of field). | No licence file found | Nothing. Get them from the author. |
 | [GTA VI PS5 patches](https://github.com/Eizovoid/gta-vi-ps5-patches) | Eizovoid | The "Close Game error fix" we run alongside this one. | No licence file found | Nothing. Get it from the author. |
 | Close-game fix | Found by Eizovoid; applied in this form by HSgod's fps unlocker | **Three of our 60 Hz cheat files carry it:** seven bytes of game code at one place are replaced so that the game skips a save-data probe on its way out and closes without hanging. The seven new bytes are the same as theirs; we worked them out again and checked them against game version 01.002.001. | No licence file found in either repository | The idea, the place and those seven bytes. No file or line of theirs. |
@@ -23,7 +23,7 @@
 
 Where no licence was found, this repo only links to the work and copies none of it. Veyra's own dependencies (NVIDIA
 DLSS, Optical Flow and RTX Video SDKs, Qt, FFmpeg) have their own terms and are listed in Veyra's
-[third-party notices](https://github.com/Likely7/Veyra-NRVideo/blob/d4f731fe9e5cd136c024aa57fcd74299b9b9804e/THIRD_PARTY_NOTICES.md).
+[third-party notices](https://github.com/Likely7/Veyra-NRVideo/blob/4be50a12a51dbb874a9f973ce7451ea610d8d710/THIRD_PARTY_NOTICES.md).
 None of their files are in this repo; get them from their providers.
 
 Thank you to all of them. If your work is used here and not named, tell us and we will fix it.

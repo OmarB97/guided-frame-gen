@@ -8,7 +8,7 @@ If you just want to play, you don't need anything in this folder. [docs/setup.md
 
 | Folder | What's in it |
 | --- | --- |
-| `veyra-patches/` | One patch against Veyra `v2.2.4` (commit `d4f731fe9e5cd136c024aa57fcd74299b9b9804e`). |
+| `veyra-patches/` | One patch against Veyra `v2.2.5` (commit `4be50a12a51dbb874a9f973ce7451ea610d8d710`). |
 | `settings/` | The two settings files the patched program reads, and a page that says what every key does. |
 | `reference/` | The codec for the motion detail as a single C++ header. It's the same file the patch adds to Veyra. |
 | `tests/` | Test programs and recorded traces, with one script that builds and runs them. No capture card needed. |
@@ -16,7 +16,7 @@ If you just want to play, you don't need anything in this folder. [docs/setup.md
 
 ## What the patch changes
 
-It touches 81 files, 58 new and 23 changed, and adds about 17,800 lines.
+It touches 83 files, 64 new and 19 changed, and adds about 18,500 lines.
 
 - Readers for the data frames, both the v2.0 layout and the older ones from v1.0.2.
 - The step that builds the 4K frame from the two frames the console sends per game frame.
@@ -29,20 +29,18 @@ It touches 81 files, 58 new and 23 changed, and adds about 17,800 lines.
 
 ## Build
 
-You need what Veyra v2.2.4 itself needs on Windows: Visual Studio 2022 build tools, CMake, Ninja, Qt and an NVIDIA RTX card. Follow Veyra's own build instructions, with the patch applied first.
+You need what Veyra v2.2.5 itself needs on Windows: Visual Studio 2022 build tools, CMake, Ninja, Qt and an NVIDIA RTX card. Follow Veyra's own build instructions, with the patch applied first.
 
 ```sh
 git clone https://github.com/Likely7/Veyra-NRVideo veyra
 cd veyra
-git checkout v2.2.4
+git checkout v2.2.5
 git apply --index <this repository>/pc/veyra-patches/0001-game-motion-data-for-frame-generation.patch
 ```
 
 Build the target `veyra_qml_ui` in a Release configuration. For the 4K upscaler (RTX Video Super Resolution), give CMake the folder with the CUDA driver headers as `-DVEYRA_CUDA_DRIVER_INCLUDE_DIR=<folder with cuda.h>`. v2.0 needs that upscaler, because the 4K frame is only built when it's on.
 
 The build makes about 40 more compiled shaders than stock Veyra. They have to end up in the program's `shaders` folder, and the changed `qml/Veyra/Main.qml` has to be the one next to the program.
-
-The add-on on the release page was built from this source before a last pass over the comments. The code is the same.
 
 ## Tests
 
