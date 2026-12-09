@@ -5,7 +5,7 @@
 Nothing new to see in this one. It's v2.0 made to work next to the newer fps unlocker, which is called ViceTuner now.
 
 - There are new cheat files. v2.0's had code in the same spot in the game's code as ViceTuner (v2.0.0 to v2.1.1), so the two couldn't be used together. The new ones keep clear of every spot the unlocker writes, up to v2.1.1 with its own frame generation and LFC off. I read that from its source.
-- ViceTuner v2.1.1 switches the game to 120 fps in the pause menu and on the map. v2.0's cheat file would have turned the data off there until the game restarts. Now the data waits and comes back by itself when you play again.
+- ViceTuner v2.1.1 changes the game's frame timing in the pause menu and on the map. v2.0's cheat file would have turned the data off there until the game restarts. Now the data waits and comes back by itself when you play again.
 - The helper and the PC add-on are the same files as in v2.0.
 
 If you're on v2.0, copy the new cheat file over the old one while the game is closed. Everything else stays as it is.

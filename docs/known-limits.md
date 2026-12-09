@@ -22,7 +22,7 @@ That's the only setup it has run on.
 - A different capture card has to give Windows 1080p 120 Hz in P010 without touching the image. [capture-cards.md](capture-cards.md) says which cards should and shouldn't work and how to check yours in a minute.
 - The graphics card has to offer frame generation at 3X in Veyra. Veyra's other frame generation modes don't use the game's data.
 - It runs in HDR from the console to the TV, and HDR has to be on on the console. There's no SDR mode in v2.0. SDR is coming in v2.1.
-- I run the fps unlocker v1.21. Newer ones, up to ViceTuner v2.1.1, should be fine with their own frame generation and LFC off: going by their source, the cheat file keeps clear of every spot they write. ViceTuner v2.1.1 switches the game to 120 fps in the pause menu and on the map. The data waits while one of them is open and comes back by itself. I haven't run ViceTuner with this yet.
+- I run the fps unlocker v1.21. Newer ones, up to ViceTuner v2.1.1, should be fine with their own frame generation and LFC off: going by their source, the cheat file keeps clear of every spot they write. ViceTuner v2.1.1 changes the game's frame timing in the pause menu and on the map. The data waits while one of them is open and comes back by itself. I haven't run ViceTuner with this yet.
 
 ## What it costs
 

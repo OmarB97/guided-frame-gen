@@ -68,7 +68,7 @@ I run v1.21, and these steps are for v1.21. Get it from [its own release page](h
 
 If the unlocker already ran since the console started, restart the console after you edit the file.
 
-ViceTuner v2.1.1 keeps its settings in `/data/vicetuner/config.txt` and its log in `/data/vicetuner/vicetuner.log`. Going by its source, the same values go there, plus `fg=0` and `lfc=0` so its own frame generation stays off. It doesn't use `daemon` anymore and always stays loaded. If it finds no `config.txt`, it takes over an old `/data/gtavi-unlockfps/fps.txt`. The cheat file keeps clear of the spots in the game's code where ViceTuner v2.0.0 to v2.1.1 put theirs. v2.1.1 switches the game to 120 fps in the pause menu and on the map. The data waits there and comes back when you play again. I haven't run ViceTuner with this yet.
+ViceTuner v2.1.1 keeps its settings in `/data/vicetuner/config.txt` and its log in `/data/vicetuner/vicetuner.log`. Going by its source, the same values go there, plus `fg=0` and `lfc=0` so its own frame generation stays off. It doesn't use `daemon` anymore and always stays loaded. If it finds no `config.txt`, it takes over an old `/data/gtavi-unlockfps/fps.txt`. The cheat file keeps clear of the spots in the game's code where ViceTuner v2.0.0 to v2.1.1 put theirs. v2.1.1 changes the game's frame timing in the pause menu and on the map. The data waits there and comes back when you play again. I haven't run ViceTuner with this yet.
 
 I ran VI-Patch's no vignette, skip intro logos, weather fix and no depth of field next to v1.0.2. I haven't checked its other options, and I haven't gone through any of them again with v2.0.
 
