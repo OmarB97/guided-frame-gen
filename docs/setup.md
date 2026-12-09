@@ -6,7 +6,7 @@ This is the long version of the steps on the front page. You do the install part
 
 - A jailbroken PS5 Pro with [PS5Upload](https://github.com/phantomptr/ps5upload) and its cheats already working. I'm on firmware 13.60. Other firmware should be fine if PS5Upload's cheats run on it, I just haven't tried.
 - GTA VI 01.002.001 or 01.002.002. There's a cheat file for each. I play on 01.002.002, and the 01.002.001 file hasn't run on a console yet.
-- The [fps unlocker](https://github.com/HSgod/ps5-fpsunlocker-gta6). I run v1.21. If yours is newer, read step 3 first.
+- The fps unlocker, [v1.21](https://github.com/HSgod/ps5-fpsunlocker-gta6/releases/tag/v1.21). I run v1.21. If yours is newer, read step 3 first.
 - A capture card that gives Windows 1920x1080 at 119.88 Hz in P010 and leaves the image alone. I use an Elgato 4K X. For other cards see [capture-cards.md](capture-cards.md).
 - A Windows PC with an RTX card that offers frame generation at 3X in Veyra. Mine is an RTX 5090 on Windows 11, and that's the only PC this has run on.
 - A 4K 120 Hz TV or monitor plugged into the PC. The console's HDMI cable goes to the capture card and nowhere else.
@@ -45,7 +45,7 @@ If you'd rather build the helper yourself, check out PS5Upload v12.6.46, apply t
 
 The unlocker makes the game run at 40 fps and switches the console's output to 120 Hz. I don't ship any part of it and don't change anything in it.
 
-I run v1.21, and these steps are for v1.21. Later releases (v1.30 and up, called ViceTuner since v2.0) have their own frame generation, and v2 keeps its settings under `/data/vicetuner/`. I haven't run any of them with these files. If you try one, leave its frame generation off.
+I run v1.21, and these steps are for v1.21. Get it from [its own release page](https://github.com/HSgod/ps5-fpsunlocker-gta6/releases/tag/v1.21), not the newest one. Later releases (v1.30 and up, called ViceTuner since v2.0) have their own frame generation, and v2 keeps its settings under `/data/vicetuner/`. The current one, v2.1.1, puts its code in the same spot in the game's code as my cheat file, so don't use it with these files yet. I haven't run any of them with these files.
 
 1. Download the release `.elf` from its page and put it where your jailbreak looks for payloads, or keep it on the PC if you send payloads from there.
 2. Before its first start, write its settings file `/data/gtavi-unlockfps/fps.txt` over FTP. Mine has these values and every other key at 0.

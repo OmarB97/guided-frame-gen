@@ -22,7 +22,7 @@ That's the only setup it has run on.
 - A different capture card has to give Windows 1080p 120 Hz in P010 without touching the image. [capture-cards.md](capture-cards.md) says which cards should and shouldn't work and how to check yours in a minute.
 - The graphics card has to offer frame generation at 3X in Veyra. Veyra's other frame generation modes don't use the game's data.
 - It runs in HDR from the console to the TV, and HDR has to be on on the console. There's no SDR mode in v2.0. SDR is coming in v2.1.
-- A newer fps unlocker than v1.21 (v1.30 and up, now called ViceTuner) is untried. If you use one, leave its own frame generation off.
+- Don't use an fps unlocker newer than v1.21 with this yet. The current one (ViceTuner v2.1.1) puts its code in the same spot in the game's code as my cheat file. I haven't run it or the releases in between.
 
 ## What it costs
 
@@ -53,7 +53,7 @@ Don't run frame generation on the console itself (ps5-mvfg, LPZ-Framegen, the un
 
 This project's code on the console sits in unused space in the game's executable, at 0x8f69310 to 0x8f694fe and 0x8f69570 to 0x8f6bfff (relative to the executable's base). A patch that writes there can't be used with it. If one already holds bytes there, the helper writes nothing, says "holds other bytes; nothing was written", and the data stays off. Two entries in the "GTA VI PS5 patches" file wrote into that space when I checked for v1.0.2, "No clothing" and "Mandy replaces Lucia". Their code goes to 0x8f69700 to 0x8f69b80, so leave those two off.
 
-The fps unlocker v1.21 puts its 111 bytes at 0x8f69500, in the gap between the two, so they don't touch. Keep 0x8f69500 free for it. If something else sits there, the unlocker finds no other place for its 120 Hz switch and the game stays at 60 Hz.
+The fps unlocker v1.21 puts its 111 bytes at 0x8f69500, in the gap between the two, so they don't touch. Keep 0x8f69500 free for it. If something else sits there, the unlocker finds no other place for its 120 Hz switch and the game stays at 60 Hz. The newer unlocker, ViceTuner v2.1.1, puts its code at 0x8f6a800 to 0x8f6a9b7, which is inside this project's space. I read that from its source and haven't run the two together.
 
 ## Not tried
 

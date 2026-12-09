@@ -22,7 +22,7 @@ If you use v1.0.2 at 60 Hz, stay on it for now. 60 Hz screens and capture cards,
 - "Motion data for Veyra" is still the one switch, and it still ships off.
 - The settings files on the PC are new. `extguide.ini` and `extguide-heartbeat.cfg` come with the v2.0 add-on, so put your console's address in again.
 - On an Elgato 4K X, set Input range to Limited.
-- If you ran the 40 fps profile, the fps unlocker and its settings stay as they are. I'm still on v1.21 and haven't run the newer releases with this.
+- If you ran the 40 fps profile, the fps unlocker and its settings stay as they are. I'm still on v1.21 and haven't run the newer releases with this. Stay on v1.21 for now: the current one (ViceTuner v2.1.1) puts its code in the same spot in the game's code as the new cheat file.
 
 The steps are in [docs/setup.md](docs/setup.md).
 
