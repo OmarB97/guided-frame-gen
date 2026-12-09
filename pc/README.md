@@ -16,16 +16,20 @@ If you just want to play, you don't need anything in this folder. [docs/setup.md
 
 ## What the patch changes
 
-It touches 83 files, 64 new and 19 changed, and adds about 18,500 lines.
+It touches 99 files, 75 new and 24 changed, and adds about 20,400 lines.
 
 - Readers for the data frames, both the v2.0 layout and the older ones from v1.0.2.
 - The step that builds the 4K frame from the two frames the console sends per game frame.
+- 4K color (`piecesform=2`): one color for every 2x2 block of the 4K frame, built from the two frames of a game frame and the frame before.
+- The frame in play put together without the upscaler (`piecesplain=1`). The pause menu, the map and cuts still go through it.
 - The HUD as its own layer, drawn last on every output frame, with a blend for the generated frames.
 - A setting for the anti-flicker step so fast camera pans don't get brighter (`flickerreach`).
 - The heartbeat that tells the console a PC is listening.
 - A recorder for hunting glitches. It's off unless you set `catch` in `extguide.ini`.
 - Full screen comes back after a display change (`qml/Veyra/Main.qml`).
+- In full screen the window keeps itself above a Windows taskbar that stays over it, and gives way to any other window you open on that display. A file `taskbar-front-off.txt` next to the program switches that off.
 - A sound output that comes back under a new id is found again by its name.
+- With HDR and frame generation on, a finished frame is put together in a buffer of the program's own and copied to the screen's buffer in one step, and there are four screen buffers instead of three (`presentsafe`).
 
 ## Build
 
@@ -38,7 +42,7 @@ git checkout v2.2.5
 git apply --index <this repository>/pc/veyra-patches/0001-game-motion-data-for-frame-generation.patch
 ```
 
-Build the target `veyra_qml_ui` in a Release configuration. For the 4K upscaler (RTX Video Super Resolution), give CMake the folder with the CUDA driver headers as `-DVEYRA_CUDA_DRIVER_INCLUDE_DIR=<folder with cuda.h>`. v2.0 needs that upscaler, because the 4K frame is only built when it's on.
+Build the target `veyra_qml_ui` in a Release configuration. For the 4K upscaler (RTX Video Super Resolution), give CMake the folder with the CUDA driver headers as `-DVEYRA_CUDA_DRIVER_INCLUDE_DIR=<folder with cuda.h>`. v2.0 needs that upscaler switched on, because the 4K frame is only built when it is. That holds with `piecesplain=1` too: the pause menu, the map and cuts still use it.
 
 The build makes about 40 more compiled shaders than stock Veyra. They have to end up in the program's `shaders` folder, and the changed `qml/Veyra/Main.qml` has to be the one next to the program.
 
@@ -52,7 +56,7 @@ python pc/tests/run_receiver_tests.py <patched veyra folder>
 
 That builds and runs 19 programs and 6 traces, or 23 programs with `--p010` if your Python has NumPy. More in [tests/README.md](tests/README.md).
 
-The patched Veyra folder has its own tests for the v2.0 parts in `tools/extguide/mac/`: `run_egs5.sh`, `run_hud.sh`, `run_hud_settings.sh`, `run_hud_stage.sh` and `run_catch.sh`. They need a POSIX shell and clang++ or g++.
+The patched Veyra folder has its own tests for the v2.0 parts in `tools/extguide/mac/`: `run_egs5.sh`, `run_hud.sh`, `run_hud_settings.sh`, `run_hud_stage.sh`, `run_color.sh`, `run_write_hold.sh`, `run_present_gap.sh` and `run_catch.sh`. They need a POSIX shell and clang++ or g++.
 
 ## Settings
 

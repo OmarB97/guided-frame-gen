@@ -5,12 +5,13 @@
 Copy two files next to `veyra_qml_ui.exe`.
 
 - `120hz/extguide.ini`: the 120 Hz setup of v2.0 (console output 1080p at 120 Hz, game at 40 fps, one data picture
-  and two pick pictures per game frame, the HUD as its own layer).
+  and two pick pictures per game frame, the HUD as its own layer, and from v2.0.3 on 4K color and the picture in play
+  put together without the upscaler).
 - `extguide-heartbeat.cfg`: replace `CONSOLE-ADDRESS` with your console's address on your network. The port and
   path are those of the patched PS5Upload helper.
 
 Veyra reads `extguide.ini` again about once a second. `hud` and `flickerreach` are read when Veyra sets up its
-picture processing: set them before you start it. `extguide-heartbeat.cfg` is read at start.
+picture processing: set them before you start it. `presentsafe` and `extguide-heartbeat.cfg` are read at start.
 
 `flickerreach` acts only while Veyra's own frame generation anti-flicker option is switched on.
 
@@ -26,7 +27,12 @@ is skipped):
 | `fzskip` | 1 | 1 | 1: after the game skipped a beat, do not generate pictures across the jump. |
 | `dump` | 0 | 0 | Set to N to write the next N capture samples as raw files into `extguide-dump`. |
 | `pieces` | picks | 4 | What the PC asks the console for while its stage for pick pictures is up. `4`: two pick pictures per game frame. `picks` (or 2): one pick picture. `soft` (or 3): the soft form. 0: none, the console shows the game's own picture. |
-| `piecesform` | 0 | 1 | The colour form asked of the console. 1: the colour of the plain 2x2 mean with the mix's brightness. 0: the colour of the mix. |
+| `piecesform` | 0 | 2 | The color form asked of the console. 2: 4K color. Every pick picture carries the color of one 2x2 block per group, and Veyra builds one color per block from two game frames. Needs a cheat file from v2.0.3 on. With an older one Veyra goes back to 1 by itself. 1: the color of the plain 2x2 mean with the mix's brightness. 0: the color of the mix. |
+| `piecesplain` | 0 | 1 | `piecesform=2`. 1: a game frame in play is put together from the rebuilt brightness and the block colors without the upscaler, and the upscaler doesn't run for it. The pause menu, the map, a cut and any picture without block colors still go through the upscaler. 0: the upscaler for every picture. |
+| `piecescolorguard` | 1 | (default) | `piecesform=2`. 1: three of the four blocks around a block must have changed before it gives up its color from the frame before, and a block whose old color doesn't fit between the colors around it is checked twice more. Less color trailing in fast motion. 0: the largest change next to it decides alone. |
+| `piecescolorlow` | 4 | (default) | `piecesform=2`. A block that didn't come this game frame keeps its color from the frame before in full while the colors around it changed by this many 10-bit steps or fewer. |
+| `piecescolorhigh` | 12 | (default) | `piecesform=2`. From this many steps on, the block takes the mean of the colors around it. In between it's a mix of the two. |
+| `piecestopleft` | 0 | (default) | Pick pictures only. 1: when the capture card doesn't say where its color samples sit, take them as sitting on the top-left pixel of each 2x2 group, not halfway down its left side. |
 | `piecesgrain` | 0 | 1 | 1: on the pause menu, whose background carries a moving grain, text and logo stand still. 0: off. 2: measure only. |
 | `piecesrim` | 0 | 1 | 1: a smaller contrast allowance across the border between parts that move differently. |
 | `piecesfill` | 1 | (default) | Two picks: moving parts the history cannot follow show the checkerboard itself (1) or the upscaler's picture of the mean of the two picks (0). |
@@ -37,6 +43,8 @@ is skipped):
 | `hudinterfacefg` | 1 | 1 | 1: pictures the console marks "all interface" (the map, the pause menu) go into frame generation like any picture with the HUD in. 0: they are shown as they are on every output frame. |
 | `hudblend` | 1 | 1 | 1: a generated frame gets a blend of the HUD layer of the game picture before and of this one, so a turning mini-map moves as often as the scene. 0: every frame of a game picture gets that picture's layer. |
 | `flickerreach` | 0 | 6 | The fast-pan rule of Veyra's frame generation anti-flicker. 0: Veyra's own rule. 1 to 8: a generated tile is not lifted above the darkest real tile within that many 16-pixel tiles each way. |
+| `presentsafe` | 3 | 11 | How a finished frame is handed to the screen with HDR10 output and frame generation on an NVIDIA card; a sum. 1: the frame is put together in a buffer of the program's own and copied to the screen's buffer once at the end (Veyra's own HDR frame generation compatibility option, switched on from here). 2: four screen buffers instead of three. 4: every new frame replaces one still waiting, as Veyra 2.2.4 did. 8: no frame is sent to the GPU for a screen buffer that is still on screen or waiting for its refresh; the write waits a bounded time (a file `present-hold-off.txt` next to the program switches this part off while it runs). 0: Veyra 2.2.5 as it is. |
+| `presentgap` | 0 | (default) | 0: off. 1000 to 3000: the program never presents sooner than this many thousandths of one display refresh after its present before (1030 is 3 % more than one refresh). |
 | `thin` | 20 | (default) | Thin objects (wires, poles, fences) against the sky keep their motion: a sky sample within 2 pixels of an object takes that object's motion and depth. 0: off. Other values are for measuring only. |
 | `flowfix` | 1 | (default) | 1: when a picture has no game data, give frame generation Veyra's own motion at the corrected scale on every such picture. 0: only while the game's data is static. |
 | `zero` | 0 | (default) | 1: feed zero motion (a test that the data is really used). |
