@@ -12,7 +12,7 @@ With Python 3 and a C++20 compiler, run the following from this directory. On Wi
 python run_receiver_tests.py <patched-veyra-source>
 ```
 
-The runner builds nineteen programs in a temporary directory (twenty-three with `--p010`). It checks picture timing, header offsets, repeat handling, base and detail matching, camera alignment, the event recorder, freeze detection, and the rules for unreadable or scaled data pictures. Six small traces in `traces/` replay recorded capture sequences through the 40 fps delivery rules. A trace holds one line of numbers per capture sample (what kind of picture it was, its header counter and lead, what the reader made of it, a fingerprint of the base data) and no picture content. `../tools/capture_trace.cpp` writes one from a raw dump.
+The runner builds nineteen programs in a temporary directory (twenty-four with `--p010`). It checks picture timing, header offsets, repeat handling, base and detail matching, camera alignment, the event recorder, freeze detection, and the rules for unreadable or scaled data pictures. Six small traces in `traces/` replay recorded capture sequences through the 40 fps delivery rules. A trace holds one line of numbers per capture sample (what kind of picture it was, its header counter and lead, what the reader made of it, a fingerprint of the base data) and no picture content. `../tools/capture_trace.cpp` writes one from a raw dump.
 
 | Trace | Where it comes from | What it pins down |
 | --- | --- | --- |
@@ -160,6 +160,17 @@ drive, a pause menu that repeats the drive's last data under new frame counters,
 scraps of changing motion), more of the drive, and open sky and open water with the camera turning (one depth
 everywhere, or depth by row only). The drive, sky and water keep the game's data; the pause menu and the paused map,
 from its second picture on, do not.
+
+## Color form 2 test
+
+`test_color_form2.cpp` (with `--p010`) runs the rule that makes one color per 2x2 block from the color samples of the
+two pick pictures (`ExtGuidePiecesColorRule.h`) on ten game frames of 96 x 64 blocks, and compares every block with the
+runner's own working of the same rule, without and with the guard (`piecescolorguard`). A block the game frame carries
+is shown as sent. A standing picture is exact from the third game frame; with the guard that goes for every block whose
+color lies within the colors of its four neighbors. A color that comes back every second game frame is one frame late
+without the guard and on time with it. A single block that stands out from all four neighbors and matches its diagonal
+neighbors gives the same samples as a flat area that changes color with every game frame, and the guard takes it for
+the second.
 
 ## Screen text test
 

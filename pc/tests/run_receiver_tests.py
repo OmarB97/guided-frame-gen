@@ -96,6 +96,74 @@ def make_repeat_fixture(work, project):
     return capture
 
 
+def make_color_fixture(work, project, across=96, down=64, frames=10, first=6):
+    """Ten game frames of color form 2 as the two pick pictures' color planes carry them, 96 x 64 blocks: the left
+    third a standing picture, the middle third one flat color that changes with every game frame and comes back every
+    second one, the right third a picture whose colors move a few codes from frame to frame. Per game frame, as 16-bit
+    words: the true color of every block, pick picture B's color plane, pick picture A's, and what the rule makes of
+    them without and with the guard, worked out here on its own (the app's rule is ExtGuidePiecesColorRule.h)."""
+    np, _ = load_reference(project)
+    random = np.random.default_rng(4242)
+    ys, xs = np.mgrid[0:down, 0:across]
+    position = (xs & 1) + (ys & 1) * 2
+    patches = random.integers(200, 820, (down // 8, across // 8, 2))
+    base = patches[ys // 8, xs // 8] + random.integers(-24, 25, (down, across, 2))
+    low, high = (codes * 896 / 1023 * 64 for codes in (4, 12))   # extguide.ini's two ends, in 16-bit words of a limited-range cable
+    kept = {guard: None for guard in (0, 1)}   # per block: the value last received, and the one before that
+    words = []
+    for n in range(frames):
+        truth = base.copy()
+        truth[:, across // 3:2 * across // 3] = (300, 700) if n & 1 else (500 + 40 * n, 250 + 30 * n)
+        truth[:, 2 * across // 3:] += random.integers(-5, 6, (down, across - 2 * across // 3, 2))
+        truth = truth * 64.0
+        pick_a = (0, 1, 3, 2)[(first + n) & 3]   # the sender's order; pick picture B takes the opposite block
+        site = 3 - pick_a
+        plane = {s: truth[(s >> 1)::2, (s & 1)::2] for s in (site, 3 - site)}
+        received = np.where((position == site)[..., None], plane[site][ys >> 1, xs >> 1], plane[3 - site][ys >> 1, xs >> 1])
+        carried = ((position == site) | (position == 3 - site))[..., None]
+        made = {}
+        for guard in (0, 1):
+            have = min(n, 3)
+            last, older = kept[guard] if have else (None, None)
+            total = np.zeros((down, across, 2))
+            count = np.zeros((down, across, 1))
+            least = np.full((down, across, 2), np.inf)
+            most = np.full((down, across, 2), -np.inf)
+            changes = []   # of the four neighbors since they last came; one beyond the picture's edge counts as unchanged
+            for dy, dx in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+                inside = (ys + dy >= 0) & (ys + dy < down) & (xs + dx >= 0) & (xs + dx < across)
+                at = (np.clip(ys + dy, 0, down - 1), np.clip(xs + dx, 0, across - 1))
+                value = received[at]
+                total += np.where(inside[..., None], value, 0)
+                count += inside[..., None]
+                least = np.where(inside[..., None], np.minimum(least, value), least)
+                most = np.where(inside[..., None], np.maximum(most, value), most)
+                changes.append(np.where(inside, np.abs(value - last[at]).max(-1), 0) if have >= 2 else np.zeros((down, across)))
+            # Without the guard the largest change decides; with it the third largest: three neighbors must have changed.
+            worst = np.sort(np.stack(changes), 0)[1 if guard else 3]
+            fill = total / count
+            before = last if have else fill
+            if guard and have >= 3:
+                # A block whose old color lies outside its neighbors' colors now: its own change counts, and so does
+                # that distance less the largest difference from the old colors of its diagonal neighbors.
+                own = np.abs(last - older).max(-1)
+                away = np.maximum(np.maximum(least - before, before - most), 0).max(-1)
+                spread = np.zeros((down, across))
+                for dy, dx in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
+                    inside = (ys + dy >= 0) & (ys + dy < down) & (xs + dx >= 0) & (xs + dx < across)
+                    at = (np.clip(ys + dy, 0, down - 1), np.clip(xs + dx, 0, across - 1))
+                    spread = np.where(inside, np.maximum(spread, np.abs(last[at] - before).max(-1)), spread)
+                worst = np.maximum(worst, np.maximum(np.minimum(own, away), away - spread))
+            trust = np.clip((high - worst) / (high - low), 0, 1) if have >= 2 else np.zeros((down, across))
+            made[guard] = np.where(carried, received, fill + (before - fill) * trust[..., None])
+            kept[guard] = (np.where(carried, received, before), np.where(carried, last if have else received, older if have else fill))
+        for part in (truth, plane[site], plane[3 - site], made[0], made[1]):
+            words.append(np.floor(part + 0.5).astype("<u2").ravel())
+    path = work / "color-form2.raw"
+    np.concatenate(words).tofile(path)
+    return path, across, down, frames, first
+
+
 def make_p010_fixture(work, project, width=2560, height=1440):
     np, reference = load_reference(project)
     capture = work / f"synthetic-{height}p"
@@ -209,7 +277,8 @@ def main():
             captures = [(make_p010_fixture(work, here.parents[1], w, h), w, h) for w, h in ((2560, 1440), (1920, 1080))]
             still = make_still_fixture(work, here.parents[1])
             repeated = make_repeat_fixture(work, here.parents[1])
-            tests += ("v2_test", "test_sixty_p010", "test_still_picture", "test_repeated_data")
+            color = make_color_fixture(work, here.parents[1])
+            tests += ("v2_test", "test_sixty_p010", "test_still_picture", "test_repeated_data", "test_color_form2")
         for name in tests:
             source = here / f"{name}.cpp"
             program = work / (name + (".exe" if os.name == "nt" else ""))
@@ -235,6 +304,8 @@ def main():
                 runs = [[str(still)]]
             elif name == "test_repeated_data":
                 runs = [[str(repeated)]]
+            elif name == "test_color_form2":
+                runs = [list(map(str, color))]
             for arguments in runs:
                 subprocess.run([str(program), *arguments], cwd=work, check=True)
     if args.codec_only:
