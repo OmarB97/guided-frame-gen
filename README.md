@@ -23,13 +23,13 @@ One real game frame, recorded off my capture card. The bottom row is put togethe
 
 ## Works with
 
-| | I ran v2.0 with | Their newest | On paper, Dec 9 |
+| | I ran v2.0.2 with | Their newest | On paper, Dec 9 |
 |---|---|---|---|
-| Veyra | 2.2.4 | v2.2.5, Dec 7 | My patch doesn't apply to it. Stay on 2.2.4. |
+| Veyra | 2.2.5 | v2.2.5, Dec 7 | That's the one I run. My patch is made for it. |
 | fps unlocker (ViceTuner since its v2.0) | v1.21 | v2.1.1, Dec 7 | With its own frame generation and LFC off, it doesn't write where my cheat file writes. With either one on, it can pick the same spot. Not run. |
 | PS5Upload (the helper is built from it) | v12.6.46 | v13.1.20, Dec 8 | The nine helper patches apply and their two self-tests pass on my Mac. Not run on a console. |
 
-"I ran" is what I played v2.0 on. "On paper" is a script reading the other project's source on my Mac, once a day. Nothing in that column was run on a console, so it can tell you what's going to break, not what works.
+"I ran" is what I played v2.0.2 on. "On paper" is a script reading the other project's source on my Mac, once a day. Nothing in that column was run on a console, so it can tell you what's going to break, not what works.
 
 ## What's new in v2.0
 
