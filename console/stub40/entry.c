@@ -10,7 +10,7 @@
 #define M40_DATA_FIRST 1 /* the data pictures go before the game's picture; before the includes: profile.h checks the header's lead field by it */
 /* The 40 fps sender. On the switch values 7 and up it sends two pick pictures per game frame; for the values 9
  * and 10 the game's HUD picture is one more input of the encode pass, whose packet then carries HUD records
- * (docs/data-format.md). The program bundle is packed with LZMA; the code lies in three places (stub.ld). */
+ * (docs/data-format.md). The program bundle is packed with LZMA; the code lies in four places (stub.ld). */
 /* The scene part (the lines that name M40_SCENE): on top of the HUD records, and for the switch
  * values 11 to 14 its own pieces pass (../packer/slot2_pick.cl), which can make the pick pictures without the HUD
  * (docs/data-format.md, byte 48 bit 2) and runs twice in a group, before the scan and after the last data pass,

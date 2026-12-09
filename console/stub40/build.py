@@ -53,10 +53,19 @@ STATE_AT, STATE_ROOM = c_number('M40_STATE_OFF'), c_number('M40_STATE_ROOM')
 HOOK_AT, HOOK_OLD, HOOK_NEW = 0x852213D, 0x70, 0x74
 SETUP_AT, RUN_AT = c_number('M40_SETUP_OFF'), c_number('M40_RUN_OFF')
 PIECES_AT = c_number('M40_PIECES_OFF')   # the pieces switch byte; the state must end below it
-# The code also uses the unused bytes below the entry (stub.ld names the functions that go
-# there). Between the two places sit the 111 bytes the public fps unlocker writes at 0x8F69500: never ours.
-KEEP_OUT = (0x8F69500, 0x8F69570)
-LOW_PLACES = (('.text.low', 0x8F69310, KEEP_OUT[0]), ('.text.mid', KEEP_OUT[1], CODE_AT))
+# The code lies in four places in the unused bytes at the end of the game's code: two below the entry, one from the
+# entry up, one behind it (stub.ld names the functions of each). Each is (section, first byte, end).
+PLACES = (('.text.low', 0x8F69310, 0x8F69500), ('.text.mid', 0x8F69570, CODE_AT),
+          ('.text', CODE_AT, 0x8F6A800), ('.text.high', 0x8F6A9C0, CODE_END))
+# Never ours, whatever stub.ld says: the bytes the public fps unlocker writes there when its own frame generation is
+# off. Up to v1.32 that is the 111 bytes of its 120 Hz hook at 0x8F69500. From v2.0.0 on (it is called ViceTuner
+# since) it is up to five pieces of code at 0x8F6A800 to 0x8F6A9B7, the 120 Hz hook among them; its own notes count
+# the bytes from 0x8F6A9C0 up as free again. A layout that puts a byte there is refused below.
+KEEP_OUT = ((0x8F69500, 0x8F69570, 'the fps unlocker up to v1.32'),
+            (0x8F6A800, 0x8F6A9C0, 'ViceTuner v2.0.0 to v2.1.1'))
+# The same for the state: ViceTuner v2.1.0 and v2.1.1 write 12 bytes at 0xE7C7F00 when their weather fix is on,
+# in the unused memory between the state's end and the three switch bytes. The state must end below them.
+STATE_KEEP_OUT = (0xE7C7F00, 0xE7C7F0C, 'ViceTuner v2.1.0 and v2.1.1')
 # The weights of the pieces pass, one table for each value of the switch byte (1 average, 2 picks,
 # 3 soft; the header's table number is one less), one row for each value of the frame counter and 3. A row gives
 # the weights of the 2x2 block's pixels in the order (0,0), (1,0), (0,1), (1,1) and adds up to 16. "picks" shows
@@ -77,8 +86,8 @@ PIECE_BANKS, DATA_BANKS, QUEUE_LIMIT, QUEUE_WAIT_MS = (
     c_number(name) for name in ('M40_PIECE_BANKS', 'M40_BANKS', 'M40_QUEUE_LIMIT', 'M40_QUEUE_WAIT_MS'))
 # The build this source is known by, made with LLVM 23.1.2 and the LZMA library of Python 3.14: SHA-256 of the
 # code file and of the state.
-PUBLISHED = {'code': 'bd4d28c426e3a50c2b6e7f78fd3852e2e80098ac41c58f11b7a9c45ab605af29',
-             'state': '6c6da55b9f1c23912d23c02b3dabb20475078fdf36f7bde2a28934009bd7f40b'}
+PUBLISHED = {'code': '57395e3188e8bae36227e847beea02002072542aded2b481f5683ab7cb19c29a',
+             'state': '8c76f81f0ef4af429df7bc02ae00c792fd3611a358fd262b5548ff6691602834'}
 # The GPU cache packets the sender puts before and after each program (the same words the game uses around its
 # own compute passes). The sender checks them before it sets anything up.
 PRE_PASS = struct.pack('<8I', 0xC0065800, 0, 0xFFFFFFFF, 0x00FFFFFF, 0, 0, 0x19, 0x0002C380)
@@ -116,10 +125,11 @@ def compile_code():
     assert not any(name in sections for name in ('.rodata', '.data', '.got', '.bss'))
     assert 'RELOCATION RECORDS' not in run(OBJDUMP, '-r', O + '/code.elf')
     assert re.search(r'0*%x\s+g\s+F\s+\.text.*md_hook' % CODE_AT, run(OBJDUMP, '-t', O + '/code.elf'))
-    # code.bin starts at the first place below the entry and runs to the end of the code; the
-    # bytes between the places are zeros in it and are never written to the console. Every section of the linked
-    # file that is loaded must be one of the three places, start at its address and end inside it.
-    places = (*LOW_PLACES, ('.text', CODE_AT, CODE_END))
+    # code.bin starts at the first place and runs to the end of the last; the bytes between the places are zeros
+    # in it and are never written to the console. Every section of the linked file that is loaded must be one of
+    # the four places, start at its address and end inside it, and none may hold a byte of a stretch that is
+    # another project's.
+    places = PLACES
     loaded = {name: (int(size, 16), int(at, 16)) for name, size, at in
               re.findall(r'^\s*\d+\s+(\S+)\s+([0-9a-f]{8})\s+([0-9a-f]{16})\s+(?:TEXT|DATA|BSS)', sections, re.M)}
     assert sorted(loaded) == sorted(name for name, _, _ in places), loaded
@@ -128,11 +138,12 @@ def compile_code():
     for name, at, end in places:
         size, linked_at = loaded[name]
         assert linked_at == at and 0 < size <= end - at, '%s does not fit its place' % name
-        assert not (at < KEEP_OUT[1] and at + size > KEEP_OUT[0]), '%s touches the fps unlocker\'s bytes' % name
+        for low, high, whose in KEEP_OUT:
+            assert not (at < high and at + size > low), '%s touches the bytes of %s' % (name, whose)
         covered[at - file_at:at - file_at + size] = bytes([1]) * size
         ranges.append({'at': hex(at), 'bytes': size, 'room': end - at})
-    assert len(covered) == len(code) == CODE_AT - file_at + loaded['.text'][0]
-    assert not any(byte for byte, ours in zip(code, covered) if not ours), 'bytes outside the three places'
+    assert len(covered) == len(code) == places[-1][1] - file_at + loaded[places[-1][0]][0]
+    assert not any(byte for byte, ours in zip(code, covered) if not ours), 'bytes outside the four places'
     assert code[CODE_AT - file_at:][:4] == bytes.fromhex('554889e5')
     return code, {'file_at': hex(file_at), 'ranges': ranges}
 
@@ -165,6 +176,8 @@ def make_state(layout, bundle, programs, code_digest):
     # 120-byte piece of the cheat file with the fixed part: the helper puts changed pieces back.
     assert state[:layout['magic']] == bytes(layout['magic']) and layout['magic'] % c_number('M40_WRITE_BYTES') == 0
     assert STATE_AT + len(state) <= PIECES_AT and RUN_AT < 0xE7C8000
+    assert STATE_AT + len(state) <= STATE_KEEP_OUT[0] and STATE_KEEP_OUT[1] <= PIECES_AT, \
+        'the state or a switch byte touches the bytes of %s' % STATE_KEEP_OUT[2]
     return bytes(state)
 
 
@@ -176,7 +189,7 @@ def main():
     print(run(sys.executable, 'build_slot2_blob.py', cwd=PACKER).strip().splitlines()[-1])
     code, places = compile_code()
     digest = hashlib.sha256(code).digest()
-    main_bytes = places['ranges'][-1]['bytes']
+    code_bytes, code_room = (sum(place[key] for place in places['ranges']) for key in ('bytes', 'room'))
     run(CLANG, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function', *FAMILY_FLAGS,
         'layout.c', '-o', O + '/layout')
     layout = {k: int(v) for k, v in re.findall(r'(\w+)=(\d+)', run(O + '/layout'))}
@@ -197,9 +210,9 @@ def main():
         'tools': versions,
         'matches_published': matches,
         'profile': PROFILE,
-        # 'bytes' and 'room' are those of the place from the entry up; 'file' starts at
-        # 'file_at', and 'ranges' lists the three places that are written (the bytes between them never are).
-        'code': {'at': hex(CODE_AT), 'room': CODE_END - CODE_AT, 'file': 'code.bin', 'bytes': main_bytes,
+        # 'at' is the entry. 'bytes' and 'room' are those of the four places together; 'file' starts at
+        # 'file_at', and 'ranges' lists the four places that are written (the bytes between them never are).
+        'code': {'at': hex(CODE_AT), 'room': code_room, 'file': 'code.bin', 'bytes': code_bytes,
                  'sha256': sha(code), 'build_id': digest[:4].hex(), **places},
         'state': {'at': hex(STATE_AT), 'room': STATE_ROOM, 'file': 'state.bin', 'bytes': len(state),
                   'sha256': sha(state), 'working_bytes': layout['dynamic_size'], 'field_offsets': layout},
@@ -224,10 +237,10 @@ def main():
     }
     (OUT / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print('compiler: %s; linker: %s' % (versions['clang'], versions['ld.lld']))
-    print('40 fps sender code %d bytes of %d, %s build %s' % (main_bytes, CODE_END - CODE_AT, sha(code),
-                                                               digest[:4].hex()))
-    for place in places['ranges'][:-1]:
-        print('  and %d bytes of %d at %s, below the entry' % (place['bytes'], place['room'], place['at']))
+    print('40 fps sender code %d bytes of %d in four places, %s build %s' % (code_bytes, code_room, sha(code),
+                                                                              digest[:4].hex()))
+    for place in places['ranges']:
+        print('  %d bytes of %d at %s' % (place['bytes'], place['room'], place['at']))
     print('state %d bytes of %d, %s' % (len(state), STATE_ROOM, sha(state)))
     print(host)
     if matches:
