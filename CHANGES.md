@@ -1,5 +1,20 @@
 # Changes
 
+## v2.0.3
+
+- Color is real 4K now too. Until now only the brightness was 4K, and the color had the detail of a 1080p video. Now there's one color for every 2x2 pixels of the 4K frame, the same as a 4K film.
+- The frame you play on is put together without Veyra's upscaler. Brightness and color both come in at 4K now, so in play the upscaler has nothing left to add and doesn't run. The pause menu, the map and the first frame after a cut still go through it, so leave AI Super Resolution on.
+- In full screen, the Windows taskbar doesn't stay over the picture anymore.
+- The new cheat files make room for ViceTuner v2.2.0. That one moved its code in the game onto a spot where the older cheat files have theirs, so the two couldn't be used together. The new ones keep clear of every spot the unlocker writes, up to v2.2.0 with its own frame generation and LFC off. I read that from its source.
+- With HDR and frame generation on, the PC program puts each finished frame together in a buffer of its own and copies it to the screen in one step, and it uses four screen buffers instead of three.
+- The helper is the same file as in v2.0.2.
+
+To update from v2.0.2 you need both new files. Copy the new cheat file over the old one while the game is closed. Copy the new add-on over your Veyra folder, `extguide.ini` included: 4K color and the frame without the upscaler are switched on in there. If you'd rather keep your own `extguide.ini`, set `piecesform=2` and add `piecesplain=1` and `presentsafe=11`. With an older cheat file the new add-on goes back to the old color by itself.
+
+ViceTuner v2.2.0 has a new controller shortcut that drops the game to 30 fps (L1 + R1 + D-Pad Down). Don't use it with this. Going by its source, the data can switch itself off until you restart the game.
+
+I haven't copied the add-on over a fresh Veyra 2.2.5 download yet. I haven't run ViceTuner with this yet.
+
 ## v2.0.2
 
 Nothing new to see in this one either. The PC side moved from Veyra 2.2.4 to Veyra 2.2.5. The patch is against Veyra `v2.2.5` now, and there's a new add-on for it on the release page.

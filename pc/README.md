@@ -54,7 +54,7 @@ They need Python 3 and a C++20 compiler.
 python pc/tests/run_receiver_tests.py <patched veyra folder>
 ```
 
-That builds and runs 19 programs and 6 traces, or 23 programs with `--p010` if your Python has NumPy. More in [tests/README.md](tests/README.md).
+That builds and runs 19 programs and 6 traces, or 24 programs with `--p010` if your Python has NumPy. More in [tests/README.md](tests/README.md).
 
 The patched Veyra folder has its own tests for the v2.0 parts in `tools/extguide/mac/`: `run_egs5.sh`, `run_hud.sh`, `run_hud_settings.sh`, `run_hud_stage.sh`, `run_color.sh`, `run_write_hold.sh`, `run_present_gap.sh` and `run_catch.sh`. They need a POSIX shell and clang++ or g++.
 

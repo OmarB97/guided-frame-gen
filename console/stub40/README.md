@@ -48,7 +48,10 @@ While data is on, the byte at 0xE7C7FFD says what a group is. It can change whil
   game's picture without the HUD and counts the pixels that the PC could not bring back to the game's own (more than
   4 codes off). With 11 and 12 the pick pictures are made from the picture without the HUD wherever the HUD covers a
   pixel; with 13 and 14 they keep the HUD. 12 and 14 ask for colour form 1.
-- **15 and up**: refused.
+- **15 to 18**: 11 to 14 with colour form 2. Each group of 2x2 pixels of a pick picture has the mean colour of one
+  of its four blocks: B the block at its pick position, A the opposite one. 15 and 16 give the same pictures, 17 and
+  18 too.
+- **19 and up**: refused.
 
 Any frame without a data group, and any frame on which the game's values are not the expected ones (flip index 0 or
 1, screen size 3840x2160, a buffer address on a 64 KiB boundary), shows the game's own picture untouched. A refused

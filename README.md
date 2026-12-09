@@ -16,24 +16,25 @@ One real game frame, recorded off my capture card. The bottom row is put togethe
 
 - A jailbroken PS5 Pro with [PS5Upload](https://github.com/phantomptr/ps5upload) and cheats already working. I'm on 13.60. Other firmware should be fine if PS5Upload's cheats run on it, I just haven't tried.
 - GTA VI 01.002.001 or 01.002.002. I play on 01.002.002.
-- The fps unlocker. I run [v1.21](https://github.com/HSgod/ps5-fpsunlocker-gta6/releases/tag/v1.21). Newer ones are called ViceTuner. My cheat file keeps clear of the spots in the game's code where they put theirs, up to v2.1.1 with ViceTuner's own frame generation and LFC off. Don't use ViceTuner v2.2.0 with this yet: it moved its code onto the spot where my cheat file has its own, so the two can't be on together. I haven't run ViceTuner with this yet.
+- The fps unlocker. I run [v1.21](https://github.com/HSgod/ps5-fpsunlocker-gta6/releases/tag/v1.21). Newer ones are called ViceTuner. My cheat file keeps clear of the spots in the game's code where they put theirs, up to v2.2.0 with ViceTuner's own frame generation and LFC off. I haven't run ViceTuner with this yet.
 - A capture card that does 1080p 120 Hz in 10-bit HDR. I use an Elgato 4K X, and the Elgato 4K Pro lists the same mode. Got a different one? [Here's how to tell in a minute](docs/capture-cards.md).
 - A Windows PC with an RTX card that does DLSS frame gen at 3X
 - A 4K 120 Hz TV or monitor plugged into the PC. The console only plugs into the capture card.
 
 ## Works with
 
-| | I ran v2.0.2 with | Their newest | On paper, Dec 9 |
+| | I ran v2.0.3 with | Their newest | On paper, Dec 9 |
 |---|---|---|---|
 | Veyra | 2.2.5 | v2.2.5, Dec 7 | That's the one I run. My patch is made for it. |
-| fps unlocker (ViceTuner since its v2.0) | v1.21 | v2.2.0, Dec 9 | v2.2.0 writes to the same spot in the game's code as my cheat file. Don't use it with this yet. Up to v2.1.1 it doesn't, with its own frame generation and LFC off. Not run. |
+| fps unlocker (ViceTuner since its v2.0) | v1.21 | v2.2.0, Dec 9 | With its own frame generation and LFC off, it doesn't write where my cheat file writes. For v2.2.0 you need the cheat file from v2.0.3. With either one on, it can pick the same spot. Not run. |
 | PS5Upload (the helper is built from it) | v12.6.46 | v13.1.20, Dec 8 | The nine helper patches apply and their two self-tests pass on my Mac. Not run on a console. |
 
-"I ran" is what I played v2.0.2 on. "On paper" is a script reading the other project's source on my Mac, once a day. Nothing in that column was run on a console, so it can tell you what's going to break, not what works.
+"I ran" is what I played v2.0.3 on. "On paper" is a script reading the other project's source on my Mac, once a day. Nothing in that column was run on a console, so it can tell you what's going to break, not what works.
 
 ## What's new in v2.0
 
 - It's real 4K now. v1.0 sent 1080p and upscaled it on the PC. In v2.0 each game frame brings half of the console's real 4K pixels, the next one brings the other half, and the PC builds the full 4K frame from this half and the one before.
+- Since v2.0.3 the color is 4K too, with one color for every 2x2 pixels like a 4K film, and the frame you play on is built without Veyra's upscaler.
 - The HUD is sent separately and drawn on top at the end, so the mini-map and text stay put instead of getting dragged around with the scene.
 - Fast camera pans don't get brighter anymore.
 - It stays full screen when another monitor disconnects or the TV drops out for a second.

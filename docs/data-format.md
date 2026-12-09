@@ -34,7 +34,7 @@ So every game frame carries one diagonal of each block, which is half of the 4K 
 
 When the HUD travels as its own layer (byte 48 bit 2 of the packet, below), the pixels of A and B under the HUD come from the game's frame without the HUD, encoded with the PQ curve at 10 bits. Every other pixel is the game's own finished pixel, bit for bit.
 
-The request also has a color option. With 0, a pixel of A or B has the color of the 4K pixel it was taken from. With 1, it has that pixel's brightness and the mean color of its 2x2 block. The settings file in this project asks for 1 (`piecesform=1`). The app's own default is 0.
+The request also has a color option. With 0, a pixel of A or B has the color of the 4K pixel it was taken from. With 1, it has that pixel's brightness and the mean color of its 2x2 block. With 2, new in v2.0.3, every 2x2 group of pixels in A or B has the mean color of one of its four blocks, and each pixel keeps its own brightness. B has the block at its own pick position and A the opposite one, so two game frames in a row bring the color of all four blocks. A capture card that hands over one color sample per 2x2 pixels then hands over one block's color exactly. D's header doesn't say which option is on. The receiver knows it from the answer to its own request. The settings file in this project asks for 2 (`piecesform=2`). The app's own default is 0.
 
 ## Frame D
 
@@ -248,8 +248,10 @@ The PC app sends the console's helper a heartbeat once a second while it can rea
 | 9, 10 | D, A, B with HUD records. The HUD is still in A and B. |
 | 11, 12 | D, A, B with HUD records, and A and B without the HUD |
 | 13, 14 | as 9 and 10, with the console's check running |
+| 15, 16 | as 11 and 12, with color option 2 (the two give the same pictures) |
+| 17, 18 | as 13 and 14, with color option 2 (the two give the same pictures) |
 
-A console build that doesn't know a value refuses it and the helper answers with value 0. After two such answers the PC steps down, from 12 to 10 to 8.
+A console build that doesn't know a value refuses it and the helper answers with value 0. After two such answers the PC steps down, from 16 to 12 to 10 to 8. So a cheat file from before v2.0.3 still works with the new app. You just get color option 1.
 
 ## What a receiver should check
 

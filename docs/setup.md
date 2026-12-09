@@ -68,9 +68,7 @@ I run v1.21, and these steps are for v1.21. Get it from [its own release page](h
 
 If the unlocker already ran since the console started, restart the console after you edit the file.
 
-ViceTuner v2.1.1 keeps its settings in `/data/vicetuner/config.txt` and its log in `/data/vicetuner/vicetuner.log`. Going by its source, the same values go there, plus `fg=0` and `lfc=0` so its own frame generation stays off. It doesn't use `daemon` anymore and always stays loaded. If it finds no `config.txt`, it takes over an old `/data/gtavi-unlockfps/fps.txt`. The cheat file keeps clear of the spots in the game's code where ViceTuner v2.0.0 to v2.1.1 put theirs. v2.1.1 changes the game's frame timing in the pause menu and on the map. The data waits there and comes back when you play again. I haven't run ViceTuner with this yet.
-
-Don't use ViceTuner v2.2.0 with this yet. It moved its code onto the spot where the cheat file has its own. Going by its source, whichever of the two gets there first keeps the spot: either the helper says "holds other bytes; nothing was written" and the data stays off, or ViceTuner finds no room for its 120 Hz switch and the game stays at 60 Hz. Use v2.1.1 or older.
+ViceTuner v2.1.1 keeps its settings in `/data/vicetuner/config.txt` and its log in `/data/vicetuner/vicetuner.log`. Going by its source, the same values go there, plus `fg=0` and `lfc=0` so its own frame generation stays off. It doesn't use `daemon` anymore and always stays loaded. If it finds no `config.txt`, it takes over an old `/data/gtavi-unlockfps/fps.txt`. The cheat file keeps clear of the spots in the game's code where ViceTuner v2.0.0 to v2.2.0 put theirs. v2.1.1 changes the game's frame timing in the pause menu and on the map. The data waits there and comes back when you play again. v2.2.0 adds a controller shortcut that drops the game to 30 fps (L1 + R1 + D-Pad Down). Don't use it with this: going by its source, the data can switch itself off until you restart the game. I haven't run ViceTuner with this yet.
 
 I ran VI-Patch's no vignette, skip intro logos, weather fix and no depth of field next to v1.0.2. I haven't checked its other options, and I haven't gone through any of them again with v2.0.
 
@@ -88,14 +86,14 @@ I haven't tried letting the unlocker write the settings file itself on its first
 
 Leave every entry marked "leave on" as it is.
 
-Other cheat or patch files for GTA VI can stay, as long as none of them writes into the same code area ([known-limits.md](known-limits.md) has the addresses). The fps unlocker doesn't, up to ViceTuner v2.1.1 with its own frame generation and LFC off. ViceTuner v2.2.0 does.
+Other cheat or patch files for GTA VI can stay, as long as none of them writes into the same code area ([known-limits.md](known-limits.md) has the addresses). The fps unlocker doesn't, up to ViceTuner v2.2.0 with its own frame generation and LFC off.
 
 If you'd rather build the cheat file from source, the steps are in [`console/stub40/README.md`](../console/stub40/README.md) and [`console/cheat-file/README.md`](../console/cheat-file/README.md). You need clang, ld.lld, objdump and llvm-mc. The build compares your result with the published hashes, and it matches byte for byte with LLVM 23.1.2.
 
 ## 5a. The PC, ready-built
 
 1. Download Veyra 2.2.5 (the NVIDIA build) from [its own release page](https://github.com/Likely7/Veyra-NRVideo/releases) and unpack it.
-2. Download `guided-frame-gen-2.0.2-veyra-2.2.5-addon-unofficial.zip` from this project's release page and copy its contents over the Veyra folder. Say yes to replacing files. The two settings files, `extguide.ini` and `extguide-heartbeat.cfg`, come with it and end up next to `veyra_qml_ui.exe`. Don't leave out `extguide.ini`. The 4K frame and the separate HUD are switched on in there.
+2. Download `guided-frame-gen-2.0.3-veyra-2.2.5-addon-unofficial.zip` from this project's release page and copy its contents over the Veyra folder. Say yes to replacing files. The two settings files, `extguide.ini` and `extguide-heartbeat.cfg`, come with it and end up next to `veyra_qml_ui.exe`. Don't leave out `extguide.ini`. The 4K frame, 4K color and the separate HUD are switched on in there. If you're updating from an older add-on, take the new `extguide.ini` too.
 3. Open `extguide-heartbeat.cfg` and put your console's address in place of `CONSOLE-ADDRESS`. Without this file the PC never tells the console it's listening, and the console never sends data.
 
 Veyra looks for a new version every time it starts, and there's no setting to stop that. If it tells you one is available, don't install it. An update puts stock Veyra back.
@@ -122,7 +120,7 @@ In Veyra, pick Capture card and choose your card with these settings.
 - Input color set to "HDR · PQ" by hand
 - Frame generation on, DLSS Frame Generation at 3X
 - Frame Generation Anti-Flicker on. It's off in stock Veyra, and the fix for fast camera pans only works with it on.
-- AI Super Resolution on, with Target size set to 4K (3840 x 2160). The 4K frame is only built when Veyra's upscaler outputs exactly twice the capture size.
+- AI Super Resolution on, with Target size set to 4K (3840 x 2160). The 4K frame is only built when Veyra's upscaler is set to exactly twice the capture size. From v2.0.3 on the frame in play doesn't go through the upscaler anymore, but the pause menu, the map and the first frame after a cut still do, so it has to stay on.
 
 Set the input color by hand because Veyra otherwise decides once, at the moment the capture connects. If the console's image was black right then, it stays in SDR and everything looks washed out until you reconnect.
 
@@ -181,4 +179,4 @@ Another patch is holding the game's frame timing. The data switches itself off a
 
 ### The helper says "holds other bytes; nothing was written"
 
-Another patch already uses the memory this project needs. [known-limits.md](known-limits.md) has the addresses. If you run ViceTuner with the cheat file that came with v2.0, that's the reason: get the current cheat file. If you run ViceTuner v2.2.0, that's the reason too: use v2.1.1 or older.
+Another patch already uses the memory this project needs. [known-limits.md](known-limits.md) has the addresses. If you run ViceTuner with the cheat file that came with v2.0, that's the reason: get the current cheat file. If you run ViceTuner v2.2.0 with a cheat file from before v2.0.3, that's the reason too.

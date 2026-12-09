@@ -57,7 +57,9 @@ The two pixels of each 2x2 block that arrived in A and B are shown as they arriv
 
 Where the frame before can't be trusted, for example something that just came into view, the two missing pixels are filled from the four received pixels next to them, along the edge.
 
-Veyra's own upscaler still runs on every frame. The rebuilt brightness goes into the 4K frame the upscaler made, and only where the rebuild is trusted. Color comes from the upscaled frame. This step can't hold a frame back. Its only fall-back is the upscaler's pixel for that block.
+Color is built at 4K too, from v2.0.3 on. A and B each carry the color of one 2x2 block of the 4K frame for every group of four blocks, so half of the blocks get their color with each game frame. The other half keep the color they got one frame earlier where the image stands still, and take the mean of the colors next to them where it moves. That's one color for every 2x2 block, which is the color detail a 4K film has. The capture card only hands over one for every 4x4.
+
+In play the 4K frame is put together from the rebuilt brightness and those colors, and Veyra's upscaler doesn't run. The pause menu, the map, the first frame after a cut and any frame that came without block colors still go through the upscaler. There the rebuilt brightness goes into the 4K frame the upscaler made, and only where the rebuild is trusted. Neither way can hold a frame back.
 
 ### Frame generation
 
