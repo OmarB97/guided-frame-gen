@@ -77,8 +77,8 @@ PIECE_BANKS, DATA_BANKS, QUEUE_LIMIT, QUEUE_WAIT_MS = (
     c_number(name) for name in ('M40_PIECE_BANKS', 'M40_BANKS', 'M40_QUEUE_LIMIT', 'M40_QUEUE_WAIT_MS'))
 # The build this source is known by, made with LLVM 23.1.2 and the LZMA library of Python 3.14: SHA-256 of the
 # code file and of the state.
-PUBLISHED = {'code': '1667e84415e6b523df607bf69983a6da3ea7c920ee56d6e5c025c6c23d6c81f6',
-             'state': '2044c6d604b72fa46c9bfbc8643d11a53b03bdf827a237cf48adf13e4b6eb072'}
+PUBLISHED = {'code': 'bd4d28c426e3a50c2b6e7f78fd3852e2e80098ac41c58f11b7a9c45ab605af29',
+             'state': '6c6da55b9f1c23912d23c02b3dabb20475078fdf36f7bde2a28934009bd7f40b'}
 # The GPU cache packets the sender puts before and after each program (the same words the game uses around its
 # own compute passes). The sender checks them before it sets anything up.
 PRE_PASS = struct.pack('<8I', 0xC0065800, 0, 0xFFFFFFFF, 0x00FFFFFF, 0, 0, 0x19, 0x0002C380)
@@ -96,7 +96,12 @@ def sha(data):
 def compile_code():
     flags = ['-target', 'x86_64-unknown-freebsd', '-ffreestanding', '-ffunction-sections',
              '-fno-stack-protector', '-fPIC', '-Oz', '-mno-sse', '-mno-mmx', '-fno-vectorize',
-             '-fno-slp-vectorize', '-Wall', '-Wextra', '-Werror', *FAMILY_FLAGS,
+             '-fno-slp-vectorize',
+             # For size, 258 bytes together: no frame pointer in the C functions (hook.S keeps its own), the
+             # choice of instructions tuned for the console's processor (still nothing an older x86-64 lacks),
+             # and the smallest helpers put into their callers.
+             '-fomit-frame-pointer', '-mtune=znver2', '-mllvm', '-inline-threshold=15',
+             '-Wall', '-Wextra', '-Werror', *FAMILY_FLAGS,
              # Functions of the shared sources are left unused on purpose (the profile's range checks run in the
              # host test below, not on the console).
              '-Wno-unused-function']
