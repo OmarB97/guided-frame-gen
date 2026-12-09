@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 2c979e0ab85391a32dc91b88aec211aa9ee0e156..9bc07342d5edac08930d783dcea36ed7b2178866 100644
+index f321e851a92c6e2b2ca9b1a382fa1841f8f937b0..49553d658abcbbc945b3f952a49e828fc85cdca1 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -376,6 +376,51 @@ target_link_libraries(veyra_runtime_probe PRIVATE veyra_gfx)
+@@ -411,6 +411,55 @@ target_link_libraries(veyra_runtime_probe PRIVATE veyra_gfx)
  veyra_add_compute_shader(veyra_shader_parity_encode ParityEncode)
  veyra_add_compute_shader(veyra_shader_parity_decode ParityDecode)
  veyra_add_compute_shader(veyra_shader_rdna3_nr_decode Rdna3NrDecode)
@@ -51,10 +51,14 @@ index 2c979e0ab85391a32dc91b88aec211aa9ee0e156..9bc07342d5edac08930d783dcea36ed7
 +veyra_add_compute_shader_variant(veyra_shader_extguide_pieces_minimap_draw ExtGuidePiecesMinimap ExtGuidePiecesMinimapDraw MINIMAP_PASS=2)
 +veyra_add_compute_shader_variant(veyra_shader_extguide_pieces_pause_edge_fit ExtGuidePiecesPauseEdge ExtGuidePiecesPauseEdgeFit PAUSE_EDGE_PASS=1)
 +veyra_add_compute_shader_variant(veyra_shader_extguide_pieces_pause_edge_draw ExtGuidePiecesPauseEdge ExtGuidePiecesPauseEdgeDraw PAUSE_EDGE_PASS=2)
++# ext-guide: the subtitle band pass kept as Veyra v2.2.4 had it, for when the text mask is on (ExtGuideBandHold.h).
++veyra_add_compute_shader(veyra_shader_extguide_band_hold ExtGuideBandHold)
++veyra_add_compute_shader(veyra_shader_extguide_band_hold_fill ExtGuideBandHoldFill)
++veyra_add_compute_shader(veyra_shader_extguide_band_hold_compose ExtGuideBandHoldCompose)
  veyra_add_compute_shader(veyra_shader_hdr_video_sr HdrVideoSrRestore)
  veyra_add_compute_shader(veyra_shader_sr_resolve SrResolve)
  veyra_add_compute_shader_variant(veyra_shader_sr_resolve_2x SrResolve SrResolve2x VEYRA_RESOLVE_2X)
-@@ -480,6 +525,9 @@ veyra_add_compute_shader(veyra_shader_border_guard_resolve BorderGuardResolve)
+@@ -518,6 +567,9 @@ veyra_add_compute_shader(veyra_shader_border_guard_resolve BorderGuardResolve)
  veyra_add_compute_shader(veyra_shader_fg_anti_flicker_reduce_real FgAntiFlickerReduceReal)
  veyra_add_compute_shader(veyra_shader_fg_anti_flicker_usm_reduce FgAntiFlickerUsmReduce)
  veyra_add_compute_shader(veyra_shader_fg_anti_flicker_conserve FgAntiFlickerConserve)
@@ -64,7 +68,7 @@ index 2c979e0ab85391a32dc91b88aec211aa9ee0e156..9bc07342d5edac08930d783dcea36ed7
  # Nv12Upload: byte buffer -> luma/chroma planes (copy-free upload path).
  veyra_add_compute_shader(veyra_shader_nv12_upload Nv12Upload)
  # PresentBlit: fullscreen-triangle pixel blit onto flip-model back buffers.
-@@ -490,6 +538,8 @@ veyra_add_pixel_shader_variant(veyra_shader_adaptive_blit PresentBlit PresentAda
+@@ -529,6 +581,8 @@ veyra_add_pixel_shader_variant(veyra_shader_adaptive_blit PresentBlit PresentAda
  veyra_add_compute_shader_variant(veyra_shader_adaptive_motion PresentMotion PresentAdaptiveMotion VEYRA_ADAPTIVE_WIDTH)
  veyra_add_compute_shader(veyra_shader_hdr_coverage HdrCurveCoverage)
  veyra_add_compute_shader(veyra_shader_console_aim_luma ConsoleAimLuma)
@@ -73,7 +77,7 @@ index 2c979e0ab85391a32dc91b88aec211aa9ee0e156..9bc07342d5edac08930d783dcea36ed7
  # NvofDensify: SHORT2 S10.5 raw flow -> workingExtent float2 + confidence.
  veyra_add_compute_shader(veyra_shader_nvof_densify NvofDensify)
  veyra_add_compute_shader(veyra_shader_nr_downsample NrDownsample)
-@@ -625,7 +675,24 @@ else()
+@@ -667,7 +721,25 @@ else()
    message(STATUS "ONNX Runtime DirectML headers not found at ${VEYRA_ORT_DML_ROOT}; AMD VFG DirectML is unavailable in this build")
  endif()
  target_link_libraries(veyra_pipeline PUBLIC veyra_base veyra_gfx d3d12 dxgi dxguid d3dcompiler bcrypt)
@@ -96,19 +100,28 @@ index 2c979e0ab85391a32dc91b88aec211aa9ee0e156..9bc07342d5edac08930d783dcea36ed7
 +  veyra_shader_extguide_pieces_minimap_draw
 +  veyra_shader_extguide_pieces_pause_edge_fit
 +  veyra_shader_extguide_pieces_pause_edge_draw)
++add_dependencies(veyra_pipeline veyra_shader_extguide_band_hold veyra_shader_extguide_band_hold_fill veyra_shader_extguide_band_hold_compose)
  
  # Optional independent RX7000 network worker. All third-party source and runtime
  # assets remain external; only our host and reproducible preparation script live here.
-@@ -954,7 +1021,7 @@ if(VEYRA_FFMPEG_ROOT AND EXISTS "${VEYRA_FFMPEG_ROOT}/include/libavformat/avform
+@@ -872,6 +944,7 @@ endif()
+ # into veyra_pipeline only when both exist so bare contract builds still work.
+ if(TARGET veyra_ngx AND TARGET veyra_nvof AND VEYRA_FFMPEG_ROOT)
+   target_sources(veyra_pipeline PRIVATE src/pipeline/EnhanceGraph.cpp src/pipeline/AmdFlowPyramid.cpp src/pipeline/NisScaler.cpp src/pipeline/HudLock.cpp src/pipeline/SubtitleHold.cpp src/pipeline/HudProtect.cpp src/pipeline/BorderGuard.cpp src/pipeline/FgAntiFlicker.cpp src/pipeline/NrTemporalPass.cpp src/pipeline/NrHoldPass.cpp src/pipeline/NrReusePass.cpp src/core/SceneCadenceAnalyzer.cpp)
++  target_sources(veyra_pipeline PRIVATE src/pipeline/ExtGuideBandHold.cpp)
+   target_include_directories(veyra_pipeline PRIVATE ${FFMPEG_INCLUDE_DIRS})
+   target_link_libraries(veyra_pipeline PRIVATE veyra_ngx veyra_nvof ${FFMPEG_LIBRARIES})
+   add_dependencies(veyra_pipeline
+@@ -996,7 +1069,7 @@ if(VEYRA_FFMPEG_ROOT AND EXISTS "${VEYRA_FFMPEG_ROOT}/include/libavformat/avform
  
    # veyra_sources: product input sources (Playbook R3/R7). MediaFileSource
    # composes veyra_media; no second decode implementation exists.
--  add_dependencies(veyra_pipeline veyra_shader_subtitle_hold veyra_shader_subtitle_hold_fill veyra_shader_subtitle_hold_compose veyra_shader_effect_exclusion veyra_shader_hud_lock_update veyra_shader_hud_lock_dynamic veyra_shader_hud_lock_fill veyra_shader_hud_lock_compose veyra_shader_hud_protect_motion veyra_shader_hud_protect_detect veyra_shader_hud_protect_repair veyra_shader_hud_protect_flow veyra_shader_hud_protect_compose veyra_shader_border_guard_history veyra_shader_border_guard_fast_luma veyra_shader_border_guard_fast_flow veyra_shader_border_guard_edge_vel veyra_shader_border_guard_splat veyra_shader_border_guard_resolve veyra_shader_fg_anti_flicker_reduce_real veyra_shader_fg_anti_flicker_usm_reduce veyra_shader_fg_anti_flicker_conserve veyra_shader_sr_resolve veyra_shader_sr_resolve_2x veyra_shader_nr_downsample veyra_shader_nr_downsample_encode veyra_shader_nr_downsample_encode_2x veyra_shader_nr_residual veyra_shader_nr_temporal veyra_shader_nr_hold veyra_shader_nr_reuse_compose veyra_shader_nr_reuse_warp veyra_shader_flow_adapt veyra_shader_flow_refine veyra_shader_flow_fill veyra_shader_flow_claim veyra_shader_flow_subpixel veyra_shader_nr_motion_median veyra_shader_vfg_shot_change veyra_shader_vfg_amd_preprocess veyra_shader_vfg_amd_window_cross_attn veyra_shader_vfg_amd_flow_mid_warp veyra_shader_vfg_amd_final_merge veyra_shader_vfg_amd_shot_change veyra_shader_vfg_amd_med_preprocess veyra_shader_vfg_amd_med_mid_warp veyra_shader_vfg_amd_med_final_warp veyra_shader_vfg_amd_med_window_attn veyra_shader_vfg_amd_med_exact_gelu veyra_shader_rife_pack veyra_shader_rife_unpack veyra_shader_rife_shot_change)
-+  add_dependencies(veyra_pipeline veyra_shader_subtitle_hold veyra_shader_subtitle_hold_fill veyra_shader_subtitle_hold_compose veyra_shader_effect_exclusion veyra_shader_hud_lock_update veyra_shader_hud_lock_dynamic veyra_shader_hud_lock_fill veyra_shader_hud_lock_compose veyra_shader_hud_protect_motion veyra_shader_hud_protect_detect veyra_shader_hud_protect_repair veyra_shader_hud_protect_flow veyra_shader_hud_protect_compose veyra_shader_border_guard_history veyra_shader_border_guard_fast_luma veyra_shader_border_guard_fast_flow veyra_shader_border_guard_edge_vel veyra_shader_border_guard_splat veyra_shader_border_guard_resolve veyra_shader_fg_anti_flicker_reduce_real veyra_shader_fg_anti_flicker_usm_reduce veyra_shader_fg_anti_flicker_conserve veyra_shader_fg_anti_flicker_reach_floor veyra_shader_fg_anti_flicker_conserve_reach veyra_shader_sr_resolve veyra_shader_sr_resolve_2x veyra_shader_nr_downsample veyra_shader_nr_downsample_encode veyra_shader_nr_downsample_encode_2x veyra_shader_nr_residual veyra_shader_nr_temporal veyra_shader_nr_hold veyra_shader_nr_reuse_compose veyra_shader_nr_reuse_warp veyra_shader_flow_adapt veyra_shader_flow_refine veyra_shader_flow_fill veyra_shader_flow_claim veyra_shader_flow_subpixel veyra_shader_nr_motion_median veyra_shader_vfg_shot_change veyra_shader_vfg_amd_preprocess veyra_shader_vfg_amd_window_cross_attn veyra_shader_vfg_amd_flow_mid_warp veyra_shader_vfg_amd_final_merge veyra_shader_vfg_amd_shot_change veyra_shader_vfg_amd_med_preprocess veyra_shader_vfg_amd_med_mid_warp veyra_shader_vfg_amd_med_final_warp veyra_shader_vfg_amd_med_window_attn veyra_shader_vfg_amd_med_exact_gelu veyra_shader_rife_pack veyra_shader_rife_unpack veyra_shader_rife_shot_change)
+-  add_dependencies(veyra_pipeline veyra_shader_subtitle_hold veyra_shader_subtitle_hold_fill veyra_shader_subtitle_hold_compose veyra_shader_effect_exclusion veyra_shader_hud_lock_update veyra_shader_hud_lock_mask veyra_shader_hud_lock_inpaint veyra_shader_hud_lock_dynamic veyra_shader_hud_lock_fill veyra_shader_hud_lock_compose veyra_shader_hud_protect_motion veyra_shader_hud_protect_detect veyra_shader_hud_protect_repair veyra_shader_hud_protect_flow veyra_shader_hud_protect_compose veyra_shader_border_guard_history veyra_shader_border_guard_fast_luma veyra_shader_border_guard_fast_flow veyra_shader_border_guard_edge_vel veyra_shader_border_guard_splat veyra_shader_border_guard_resolve veyra_shader_fg_anti_flicker_reduce_real veyra_shader_fg_anti_flicker_usm_reduce veyra_shader_fg_anti_flicker_conserve veyra_shader_sr_resolve veyra_shader_sr_resolve_2x veyra_shader_nr_downsample veyra_shader_nr_downsample_encode veyra_shader_nr_downsample_encode_2x veyra_shader_nr_residual veyra_shader_nr_temporal veyra_shader_nr_temporal_reduce veyra_shader_nr_hold veyra_shader_nr_reuse_compose veyra_shader_nr_reuse_warp veyra_shader_flow_adapt veyra_shader_flow_refine veyra_shader_flow_fill veyra_shader_flow_claim veyra_shader_flow_subpixel veyra_shader_nr_motion_median veyra_shader_vfg_shot_change veyra_shader_vfg_amd_preprocess veyra_shader_vfg_amd_window_cross_attn veyra_shader_vfg_amd_flow_mid_warp veyra_shader_vfg_amd_final_merge veyra_shader_vfg_amd_shot_change veyra_shader_vfg_amd_med_preprocess veyra_shader_vfg_amd_med_mid_warp veyra_shader_vfg_amd_med_final_warp veyra_shader_vfg_amd_med_window_attn veyra_shader_vfg_amd_med_exact_gelu veyra_shader_rife_pack veyra_shader_rife_unpack veyra_shader_rife_shot_change)
++  add_dependencies(veyra_pipeline veyra_shader_subtitle_hold veyra_shader_subtitle_hold_fill veyra_shader_subtitle_hold_compose veyra_shader_effect_exclusion veyra_shader_hud_lock_update veyra_shader_hud_lock_mask veyra_shader_hud_lock_inpaint veyra_shader_hud_lock_dynamic veyra_shader_hud_lock_fill veyra_shader_hud_lock_compose veyra_shader_hud_protect_motion veyra_shader_hud_protect_detect veyra_shader_hud_protect_repair veyra_shader_hud_protect_flow veyra_shader_hud_protect_compose veyra_shader_border_guard_history veyra_shader_border_guard_fast_luma veyra_shader_border_guard_fast_flow veyra_shader_border_guard_edge_vel veyra_shader_border_guard_splat veyra_shader_border_guard_resolve veyra_shader_fg_anti_flicker_reduce_real veyra_shader_fg_anti_flicker_usm_reduce veyra_shader_fg_anti_flicker_conserve veyra_shader_fg_anti_flicker_reach_floor veyra_shader_fg_anti_flicker_conserve_reach veyra_shader_sr_resolve veyra_shader_sr_resolve_2x veyra_shader_nr_downsample veyra_shader_nr_downsample_encode veyra_shader_nr_downsample_encode_2x veyra_shader_nr_residual veyra_shader_nr_temporal veyra_shader_nr_temporal_reduce veyra_shader_nr_hold veyra_shader_nr_reuse_compose veyra_shader_nr_reuse_warp veyra_shader_flow_adapt veyra_shader_flow_refine veyra_shader_flow_fill veyra_shader_flow_claim veyra_shader_flow_subpixel veyra_shader_nr_motion_median veyra_shader_vfg_shot_change veyra_shader_vfg_amd_preprocess veyra_shader_vfg_amd_window_cross_attn veyra_shader_vfg_amd_flow_mid_warp veyra_shader_vfg_amd_final_merge veyra_shader_vfg_amd_shot_change veyra_shader_vfg_amd_med_preprocess veyra_shader_vfg_amd_med_mid_warp veyra_shader_vfg_amd_med_final_warp veyra_shader_vfg_amd_med_window_attn veyra_shader_vfg_amd_med_exact_gelu veyra_shader_rife_pack veyra_shader_rife_unpack veyra_shader_rife_shot_change)
+   add_dependencies(veyra_pipeline veyra_shader_nr_downsample_encode_3_to_2)
    add_library(veyra_sources STATIC
      src/source/NativeCaptureSink.cpp
-     src/source/MediaFileSource.cpp
-@@ -2068,6 +2135,7 @@ add_executable(veyra_sr_reconstruction_tests tests/integration/SrReconstructionT
+@@ -2147,6 +2220,7 @@ add_executable(veyra_sr_reconstruction_tests tests/integration/SrReconstructionT
    target_compile_definitions(veyra_engine PUBLIC VEYRA_PROJECT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}" VEYRA_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders")
    target_link_libraries(veyra_engine PUBLIC veyra_pipeline veyra_sources veyra_sinks veyra_ngx veyra_nvof)
    target_sources(veyra_engine PRIVATE src/engine/ConsoleAimReadback.cpp)
@@ -116,16 +129,16 @@ index 2c979e0ab85391a32dc91b88aec211aa9ee0e156..9bc07342d5edac08930d783dcea36ed7
    add_executable(veyra_vfg_export_probe tests/integration/VfgExportProbe.cpp)
    target_compile_features(veyra_vfg_export_probe PRIVATE cxx_std_20)
    target_compile_options(veyra_vfg_export_probe PRIVATE /utf-8)
-@@ -2214,6 +2282,7 @@ target_link_options(veyra_hdr_tuning_tests PRIVATE /STACK:33554432)
+@@ -2301,6 +2375,7 @@ target_link_options(veyra_hdr_tuning_tests PRIVATE /STACK:33554432)
    add_dependencies(veyra_engine veyra_shader_adaptive_blit veyra_shader_adaptive_motion
-     veyra_shader_hdr_video_sr veyra_shader_present_motion veyra_shader_present_blit veyra_shader_hdr_coverage veyra_shader_fullscreen_frame_stats)
+     veyra_shader_hdr_video_sr veyra_shader_present_motion veyra_shader_present_blit veyra_shader_hdr_coverage veyra_shader_fullscreen_frame_stats veyra_shader_overlay_composite)
    add_dependencies(veyra_engine veyra_shader_console_aim_luma)
 +  add_dependencies(veyra_engine veyra_shader_extguide_catch_grid)
    add_executable(veyra_hdr_color_tests tests/integration/HdrColorTests.cpp)
    add_executable(veyra_hdr_output_tuning_gpu_tests tests/integration/HdrOutputTuningGpuTests.cpp)
    target_compile_features(veyra_hdr_output_tuning_gpu_tests PRIVATE cxx_std_20)
 diff --git a/include/veyra/engine/EngineController.h b/include/veyra/engine/EngineController.h
-index e5686d1a20c9cbfdd23c76336cebd668d2f87a8f..cbf50153af32b9d8b5e0188fb7c0b3ae1109e981 100644
+index 33622c69f64b91ee29b791a20603122c35169ea6..163bd38976d1a351a075b0fec35d47f588604107 100644
 --- a/include/veyra/engine/EngineController.h
 +++ b/include/veyra/engine/EngineController.h
 @@ -11,6 +11,8 @@
@@ -135,10 +148,10 @@ index e5686d1a20c9cbfdd23c76336cebd668d2f87a8f..cbf50153af32b9d8b5e0188fb7c0b3ae
 +#include <array>
 +#include <vector>
  #include "veyra/engine/EnhancementSettings.h"
- #include "veyra/engine/EffectChain.h"
- #include "veyra/engine/PresentationSettings.h"
-@@ -36,6 +38,8 @@
- #include "veyra/engine/VirtualCamera.h"
+ // IptvHlgMode: the "HLG auto-detect" level carried in PlayerOptions.
+ #include "veyra/source/FileColorOverride.h"
+@@ -42,6 +44,8 @@
+ #include "veyra/engine/GpuOverlay.h"
  #include "veyra/engine/ScreenTextCapture.h"
  #include "veyra/engine/ConsoleAimReadback.h"
 +#include "veyra/engine/ExtGuideCatchGrid.h"
@@ -146,7 +159,7 @@ index e5686d1a20c9cbfdd23c76336cebd668d2f87a8f..cbf50153af32b9d8b5e0188fb7c0b3ae
  #include "veyra/engine/DisplayStateService.h"
  namespace veyra::source { struct RemotePlayConnectDesc; class RemotePlaySessionSource; struct MoonlightConnectDesc; class MoonlightSessionSource; struct XboxConnectDesc; class IXboxSource; class XboxSessionSource; }
  namespace veyra::remoteplay { struct ControllerState;struct ControllerFeedback;class MappedController; }
-@@ -470,6 +474,22 @@ private:
+@@ -490,6 +494,22 @@ private:
      ConsoleAimReadback aimReadback_;
      PresentCaptureFanout observedCaptures_{outputCaptures_,aimReadback_};
      PresentCaptureFanout captures_{recordingCaptures_,observedCaptures_};
@@ -166,9 +179,9 @@ index e5686d1a20c9cbfdd23c76336cebd668d2f87a8f..cbf50153af32b9d8b5e0188fb7c0b3ae
 +    std::vector<ExtGuideCatchGrid::Result> catchGrids_;
 +    DXGI_FORMAT catchGridFormat_=DXGI_FORMAT_UNKNOWN;uint32_t catchGridHdr_=0,catchGridWidth_=0,catchGridHeight_=0;
 +    void collectCatchGrids();
-     // Declared before worker_: it outlives the engine thread's presenters.
      DisplayStateService displayStates_;
      std::thread worker_;
+     std::unique_ptr<PreviewGpuSession> prewarmed_; // engine dispatcher only
 diff --git a/include/veyra/engine/ExtGuideCatchGrid.h b/include/veyra/engine/ExtGuideCatchGrid.h
 new file mode 100644
 index 0000000000000000000000000000000000000000..7576f802707cc5e44d52a0067a924152eb1fb64d
@@ -260,18 +273,18 @@ index 869f70f6d2e5f35a9b2b84243eb8701c8612b628..9bde215316c1403afee20e1e26077da5
      virtual ~PresentCapture()=default;
      // true: must present even on a static/paused frame (e.g. screenshot or
 diff --git a/include/veyra/engine/VideoPresenter.h b/include/veyra/engine/VideoPresenter.h
-index 34b939eaa6722d4855205e78a2275b2e90a8a94c..bc25d93095e89a509d1eb68c7f1b8f0d3730f408 100644
+index 81db0dc32cc036f399fc165883279d47f44d2162..b1718b5e7e9181e3a00fc560d6150d583b48b1c9 100644
 --- a/include/veyra/engine/VideoPresenter.h
 +++ b/include/veyra/engine/VideoPresenter.h
-@@ -17,6 +17,7 @@
- #include "veyra/engine/FullscreenFrameStats.h"
+@@ -20,6 +20,7 @@
+ #include "veyra/engine/GpuOverlayPass.h"
  #include <chrono>
  #include <array>
 +#include <vector>
  #include <optional>
  namespace veyra::gfx { class D3D12DeviceContext; class CommandSlotRing; }
  namespace veyra::pipeline { class EnhanceGraph; }
-@@ -26,6 +27,43 @@ class VideoPresenter {
+@@ -29,6 +30,43 @@ class VideoPresenter {
  public:
      // Live recording hook; the object must outlive every present() call.
      void setCapture(PresentCapture* capture){capture_=capture;}
@@ -314,8 +327,8 @@ index 34b939eaa6722d4855205e78a2275b2e90a8a94c..bc25d93095e89a509d1eb68c7f1b8f0d
 +    const PresentNote& presentNote()const{return note_;}
      // Shared refresh/VRR states (the engine's); must outlive the presenter.
      void setDisplayStates(DisplayStateService* states){displayStates_=states;}
-     ~VideoPresenter(){close();}
-@@ -99,6 +137,9 @@ public:
+     // Shared display overlay mailboxes (subtitles + GameSub HUD); must outlive the presenter.
+@@ -111,6 +149,9 @@ public:
      void endReflex(uint64_t id){reflex_.renderEnd(id);}
      void cancelReflexInput(){if(reflexInputFrame_)reflex_.mark(reflexInputFrame_,1);reflexInputFrame_=0;}
      void reflexFrame(uint64_t id){reflexFrame_=id;}
@@ -325,7 +338,7 @@ index 34b939eaa6722d4855205e78a2275b2e90a8a94c..bc25d93095e89a509d1eb68c7f1b8f0d
      // True while XeSS owns Present: the low-latency queue and the output
      // cap cannot reach provider-generated frames, so the UI greys them out.
      bool providerOwnedPresentation()const{return providerOwnedPresentation_;}
-@@ -192,6 +233,7 @@ private:
+@@ -206,6 +247,7 @@ private:
      DXGI_HDR_METADATA_HDR10 lastMetadata_{};
      gfx::ReflexSession reflex_;
      uint64_t reflexFrame_=0,reflexInputFrame_=0,generation_=0;
@@ -333,10 +346,10 @@ index 34b939eaa6722d4855205e78a2275b2e90a8a94c..bc25d93095e89a509d1eb68c7f1b8f0d
      int64_t lastPresentCallHost100ns_=0;
      int displayCompositionMode_=-1;
      double displayScanoutP95Ms_=-1;
-@@ -199,6 +241,14 @@ private:
-     uint64_t lastScanoutDrops_=0,lastScanoutRepeats_=0;
+@@ -214,6 +256,14 @@ private:
      bool providerOwnedPresentation_=false;
      PresentCapture* capture_=nullptr;
+     std::unique_ptr<ConsoleAimReadback> contentReadback_;
 +    // The glitch catch's back buffer look (setBackBufferCatch): the grid, the copy it measures, the notes.
 +    PresentCapture* backCatch_=nullptr;
 +    Microsoft::WRL::ComPtr<ID3D12Resource> backCatchCopy_;
@@ -383,7 +396,7 @@ index aba674cdbbe0753e9a944d84d74c3dbe326a5379..9e9f3360bba200c6d91b49f85c3c4d3f
  
  } // namespace veyra::ngx
 diff --git a/include/veyra/pipeline/CaptureUploadFrame.h b/include/veyra/pipeline/CaptureUploadFrame.h
-index 24f11f8c6e3c5ade539a911916bcb633639e8f06..ac9232607e5fd29c917f222a6b2b55398788d325 100644
+index f97ca83bbce24fe8ff526497d937d331e213d2d7..e206ff3bb25220e9026ec8917a08b1634bc3dfa8 100644
 --- a/include/veyra/pipeline/CaptureUploadFrame.h
 +++ b/include/veyra/pipeline/CaptureUploadFrame.h
 @@ -1,4 +1,8 @@
@@ -423,25 +436,26 @@ index 24f11f8c6e3c5ade539a911916bcb633639e8f06..ac9232607e5fd29c917f222a6b2b5539
      void gpuRead(ID3D12Fence* object, uint64_t value) { std::lock_guard lock(mutex_); fence_ = object; fenceValue_ = value; }
      bool gpuBusy() { std::lock_guard lock(mutex_); return fence_ && fence_->GetCompletedValue() < fenceValue_; }
 diff --git a/include/veyra/pipeline/EnhanceGraph.h b/include/veyra/pipeline/EnhanceGraph.h
-index b30885a496a2a39e7f33a8c8add670cf60e03129..64ff766fd75f7cfa6705ce2e4aeabad5ea5fc4bc 100644
+index bcfd919ce2570f6b284a288fb5c943ae71f8ce4b..b40026c26d7daca2c2ad59277f9aabd1fd72ab6e 100644
 --- a/include/veyra/pipeline/EnhanceGraph.h
 +++ b/include/veyra/pipeline/EnhanceGraph.h
-@@ -1,4 +1,9 @@
+@@ -1,4 +1,10 @@
  #pragma once
 +#include "veyra/pipeline/ExtGuideUpload.h"
 +#include "veyra/pipeline/ExtGuideUiMaskUpload.h"
 +#include "veyra/pipeline/ExtGuidePieces.h"
 +#include "veyra/pipeline/ExtGuidePiecesStage.h"
 +#include "veyra/pipeline/ExtGuideHudStage.h"
++#include "veyra/pipeline/ExtGuideBandHold.h"
  #include "veyra/engine/EffectChain.h"
  #include <atomic>
  #include <optional>
-@@ -190,6 +195,16 @@ struct EnhanceGraphDesc {
+@@ -192,6 +198,16 @@ struct EnhanceGraphDesc {
      bool hudLock=false; // Live HUD Lock (HudLock.h, from PushFPS), optionally restore original pixels on every output
      engine::HudProtectMode hudProtect=engine::HudProtectMode::Off;
      bool subtitleHold=false;
 +    // ext-guide: screen text found with the game's motion (egSetUiMask) as the subtitle protection's external mask:
-+    // 0 not used, 1 added to the pass's own bars, 2 the mask alone (SubtitleHold::setExternalMask); 3 = 1 in the subtitle
++    // 0 not used, 1 added to the pass's own bars, 2 the mask alone (ExtGuideBandHold::setExternalMask); 3 = 1 in the subtitle
 +    // band plus the screen text pass over the rest of the picture (the mask alone there); 4 = 1 in the band, and the
 +    // whole picture's mask tells frame generation that screen items do not move (subtitleUiZero). Needs subtitleHold.
 +    unsigned subtitleExternalMask=0;
@@ -453,7 +467,7 @@ index b30885a496a2a39e7f33a8c8add670cf60e03129..64ff766fd75f7cfa6705ce2e4aeabad5
      bool dynamicHud=false;
      bool hudAllEffects=false;
      bool restoresHud() const {
-@@ -675,6 +690,20 @@ struct EnhanceGraphDesc {
+@@ -677,6 +693,20 @@ struct EnhanceGraphDesc {
      ID3D12Resource* srMotionProbe = nullptr;
      // Same borrowed diagnostic contract as srMotionProbe, for FG only.
      ID3D12Resource* fgMotionProbe = nullptr;
@@ -474,7 +488,7 @@ index b30885a496a2a39e7f33a8c8add670cf60e03129..64ff766fd75f7cfa6705ce2e4aeabad5
      // Optional preview-only, bounded actual-size pool on this same snippet
      // session. Admission stays at the normal-load configurations measured.
      std::optional<uint32_t> nrAutoPoolLayer;
-@@ -760,6 +789,46 @@ public:
+@@ -762,6 +792,46 @@ public:
      // an independent command ring only. Must not re-enter process, reset,
      // timing collection, or structural/settings mutation. Resolving an old
      // lease's status and recording its consumer fence are allowed. Never retained.
@@ -521,7 +535,7 @@ index b30885a496a2a39e7f33a8c8add670cf60e03129..64ff766fd75f7cfa6705ce2e4aeabad5
      bool process(const AVFrame* frame, double ptsMs, bool reset, FrameOutputs& out, uint64_t sourceFrameId = 0, const ColorDescription* color = nullptr, const HardwareSurfaceInput* hardwareSurface = nullptr, bool retainReferences = true, const FgAdmission& admitFg = {}, unsigned previewMultiplier = 0, bool pausedResidualRefresh = false, const std::function<void()>& previewCheckpoint = {}, const AVFrame* doviEl = nullptr, const DoviP7Constants* doviP7 = nullptr,
                   bool deferVfgBorderFlow = true);
      bool nextFrameSlotAvailable()const {
-@@ -1067,6 +1136,40 @@ public:
+@@ -1073,6 +1143,40 @@ public:
      uint8_t nrModelLabModels() const { return nrModelLabModels_; }
  
  private:
@@ -562,11 +576,14 @@ index b30885a496a2a39e7f33a8c8add670cf60e03129..64ff766fd75f7cfa6705ce2e4aeabad5
      bool nrPreparing_=false;
      bool pendingNrEnabled_=false;
      engine::FailedBackend failedBackend_=engine::FailedBackend::None;
-@@ -1441,6 +1544,7 @@ private:
+@@ -1448,7 +1552,9 @@ private:
+     std::unique_ptr<gfx::RifeDmlBackend> rife_;
      std::unique_ptr<HudLock> hudLock_;  // Live HUD Lock (from PushFPS)
      bool initHudLock();
-     std::unique_ptr<SubtitleHold> subtitleHold_;
-+    std::unique_ptr<SubtitleHold> screenText_;   // ext-guide: the screen text pass (mask-only form) beside subtitleHold_
+-    std::unique_ptr<SubtitleHold> subtitleHold_;
++    // ext-guide: Veyra's own SubtitleHold, or with the text mask on the band pass kept from Veyra v2.2.4 (ExtGuideBandHold.h).
++    ExtGuideBandSlot subtitleHold_;
++    std::unique_ptr<ExtGuideBandHold> screenText_;   // ext-guide: the screen text pass (mask-only form) beside subtitleHold_
      std::unique_ptr<HudProtect> hudProtect_;
      bool initHudProtect();
      void composeHudProtect(ID3D12GraphicsCommandList*,unsigned slot,unsigned parity,unsigned subframe,unsigned multiplier);
@@ -1402,6 +1419,200 @@ index 0000000000000000000000000000000000000000..60e862b6f7a87bbcbc58cf64d410ab97
 +    uint64_t heldSlot_=0,headerSlot_=0,lastSlot_=0,pairSlot_=0;uint8_t counter_=0;
 +    std::shared_ptr<const Guidance> base_;Decision ready_;
 +};
++}
+diff --git a/include/veyra/pipeline/ExtGuideBandHold.h b/include/veyra/pipeline/ExtGuideBandHold.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..9872463d5a0d6167666bb1f9796d835d4bfdea93
+--- /dev/null
++++ b/include/veyra/pipeline/ExtGuideBandHold.h
+@@ -0,0 +1,123 @@
++#pragma once
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (C) 2026 DosukaSOL and the PushFPS contributors. Part of PushFPS, a modified version of Veyra.
++//
++// Adapted for Veyra from PushFPS 731589e2. Source detection and composition stay on the GPU.
++//
++// ext-guide: the subtitle band pass as Veyra v2.2.4 had it (its SubtitleHold), with the external mask of ext-guide.
++// Veyra v2.2.5 rewrote its own Subtitle Hold: another rule for finding the bars, a larger zone, a mask of four levels,
++// another fill and another compose. The picture with game motion data on was approved with the pass below, and the
++// zone below is also where the screen text finder is lenient, so the pass is kept here whole, under its own names
++// (this class, ExtGuideBandHoldRule.h, shaders/ExtGuideBandHold*.hlsl), and Veyra's own files are left as Veyra has
++// them. The graph makes this pass when the text mask of ext-guide is on (extguide.ini: enable=1 with the text mask on)
++// and Veyra's own SubtitleHold otherwise; ExtGuideBandSlot at the end of this file is what it holds either in.
++#include "veyra/pipeline/GpuPassUtils.h"
++#include "veyra/pipeline/ExtGuideBandHoldRule.h"
++#include "veyra/pipeline/SubtitleHold.h"
++#include <memory>
++#include <string>
++
++namespace veyra::pipeline {
++
++class ExtGuideBandHold {
++public:
++    static constexpr UINT kConstants = 20;
++    static constexpr UINT kMaxGenerated = 32;
++    // outputMode: how the frames are encoded, as Live HUD Lock (0 sRGB, 1 scRGB, 2 PQ).
++    // Optional already-cleaned inputs are shared with the reticle pass.
++    //
++    bool initialize(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format, unsigned outputMode,
++                    ID3D12Resource* const shared[2]);
++    // ext-guide: the light, mask-only form (the screen text pass): its zone is the whole picture, it has no bar finder, and
++    // its mask step takes the external mask alone (mode 3), except inside `excluded` (the subtitle band pass's zone, which
++    // that pass handles; zero size = nothing excluded). It fills `shared`, the band pass's copy, after that pass did.
++    bool initializeMaskOnly(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format, unsigned outputMode,
++                            ID3D12Resource* const shared[2], overlay::Zone excluded);
++    // ext-guide: screen text found by other means (ExtGuideUiMask.h, uploaded by ExtGuideUiMaskUpload.h), an R8 texture
++    // covering the zone at its own size (scaled to the zone). Its owner keeps it in NON_PIXEL_SHADER_RESOURCE; this pass
++    // never transitions it. mode 0 = not used, 1 = this pass's own bars or the external mask, 2 = the external mask only,
++    // 3 = the external mask only, outside the excluded rectangle (the mask-only form).
++    // Call before createViews.
++    void setExternalMask(ID3D12Resource* texture, uint32_t width, uint32_t height, unsigned mode);
++    // ext-guide: the mode (0 to 3 as above) for the next updates, chosen per picture by the graph; it stays until set
++    // again, and setExternalMask starts it at its own mode. Without an external mask it is always 0.
++    void setMaskMode(unsigned mode) { maskMode_ = external_ && mode <= 3 ? mode : 0; }
++    // real[0..1]: the graph's two real-frame textures by parity; generated: its generated-frame textures.
++    void createViews(ID3D12Device* device, DescriptorStager& stager, ID3D12Resource* const real[2],
++                     ID3D12Resource* const* generated, unsigned generatedCount, ID3D12Resource* const detection[2]);
++    // After real frame `parity` is final. reset: there is no valid frame before it (start, seek, settings).
++    bool update(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned parity, bool reset);
++    // What frame generation is given in place of real frame `parity` (valid after update(parity)).
++    ID3D12Resource* input(unsigned parity) const { return parity < 2 ? input_[parity].Get() : nullptr; }
++    // generated[slot] was made of input(1 - parity) and input(parity), `t` of the way from the older to the newer.
++    bool compose(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned slot, unsigned parity, float t);
++    bool composes(unsigned slot) const { return slot < generatedCount_ && writable_[slot]; }
++    overlay::Zone zone() const { return zone_; }
++    // For tests: what the last update left (the zone's size).
++    ID3D12Resource* maskTexture(unsigned parity) const { return parity < 2 ? mask_[parity].Get() : nullptr; }
++    ID3D12Resource* countTexture() const { return state_.Get(); }
++    ID3D12Resource* movingTexture() const { return moving_.Get(); }
++    std::string describe() const;
++private:
++    void constants(float* c, unsigned stage, bool reset) const;
++    bool updateMaskOnly(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned parity);
++    bool maskOnly_ = false;                           // the light form (initializeMaskOnly)
++    overlay::Zone excluded_;                          // its excluded rectangle
++    uint32_t width_ = 0, height_ = 0;
++    unsigned outputMode_ = 0, generatedCount_ = 0;
++    DXGI_FORMAT format_ = DXGI_FORMAT_UNKNOWN;
++    overlay::Zone zone_;
++    extguideband::Rule rule_;
++    uint32_t blocks_ = 0, blocksY_ = 0;
++    bool sharesInput_ = false;
++    static constexpr const char* name_ = "subtitle-hold";
++    ComputePass track_, fill_, compose_;
++    bool primed_ = false;
++    ComPtr<ID3D12Resource> input_[2];                 // the frames frame generation gets (the picture's size)
++    ComPtr<ID3D12Resource> state_;                    // the counts, four kinds a pixel
++    ComPtr<ID3D12Resource> memory_[2];                // what is remembered, by the parity of the frame that wrote it
++    ComPtr<ID3D12Resource> accept_, mask_[2];         // accepted bars; the mask each frame was filled with
++    ComPtr<ID3D12Resource> blockMoves_, moving_;      // per block, and for the zone: does the picture move
++    ComPtr<ID3D12Resource> zoneCopy_;                 // the zone of a generated frame as it was made
++    bool writable_[kMaxGenerated]{};
++    ID3D12Resource* real_[2]{};
++    ID3D12Resource* detection_[2]{};
++    ID3D12Resource* generated_[kMaxGenerated]{};
++    ID3D12Resource* external_ = nullptr;              // the external mask (setExternalMask), not owned
++    uint32_t externalW_ = 0, externalH_ = 0;
++    unsigned externalMode_ = 0, maskMode_ = 0;     // the mode given at setExternalMask; the one the mask step uses now
++};
++
++// What the graph holds as its subtitle band pass: Veyra's own SubtitleHold or the kept pass above, never both. Every
++// call goes to the one that is there, so the graph's code reads the same for either; a call one of them has no
++// meaning for (the external mask's mode on Veyra's own pass) does nothing there.
++class ExtGuideBandSlot {
++public:
++    ExtGuideBandSlot& operator=(std::unique_ptr<SubtitleHold> pass) { theirs_ = std::move(pass); kept_.reset(); return *this; }
++    ExtGuideBandSlot& operator=(std::unique_ptr<ExtGuideBandHold> pass) { kept_ = std::move(pass); theirs_.reset(); return *this; }
++    void reset() { theirs_.reset(); kept_.reset(); }
++    explicit operator bool() const { return theirs_ || kept_; }
++    bool operator!() const { return !theirs_ && !kept_; }
++    ExtGuideBandSlot* operator->() { return this; }
++    const ExtGuideBandSlot* operator->() const { return this; }
++    bool kept() const { return bool(kept_); }
++    void setMaskMode(unsigned mode) { if (kept_) kept_->setMaskMode(mode); }
++    void createViews(ID3D12Device* device, DescriptorStager& stager, ID3D12Resource* const real[2],
++                     ID3D12Resource* const* generated, unsigned generatedCount, ID3D12Resource* const detection[2]) {
++        if (kept_) kept_->createViews(device, stager, real, generated, generatedCount, detection);
++        else if (theirs_) theirs_->createViews(device, stager, real, generated, generatedCount, detection);
++    }
++    bool update(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned parity, bool reset) {
++        return kept_ ? kept_->update(list, tracker, parity, reset) : theirs_ ? theirs_->update(list, tracker, parity, reset) : false;
++    }
++    ID3D12Resource* input(unsigned parity) const { return kept_ ? kept_->input(parity) : theirs_ ? theirs_->input(parity) : nullptr; }
++    bool compose(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned slot, unsigned parity, float t) {
++        return kept_ ? kept_->compose(list, tracker, slot, parity, t) : theirs_ ? theirs_->compose(list, tracker, slot, parity, t) : false;
++    }
++    overlay::Zone zone() const { return kept_ ? kept_->zone() : theirs_ ? theirs_->zone() : overlay::Zone{}; }
++    ID3D12Resource* maskTexture(unsigned parity) const { return kept_ ? kept_->maskTexture(parity) : theirs_ ? theirs_->maskTexture(parity) : nullptr; }
++private:
++    std::unique_ptr<SubtitleHold> theirs_;
++    std::unique_ptr<ExtGuideBandHold> kept_;
++};
++}
+diff --git a/include/veyra/pipeline/ExtGuideBandHoldRule.h b/include/veyra/pipeline/ExtGuideBandHoldRule.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..66df3fbd5017de7b75b44a3d19e18e4ce6d3d13b
+--- /dev/null
++++ b/include/veyra/pipeline/ExtGuideBandHoldRule.h
+@@ -0,0 +1,59 @@
++#pragma once
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (C) 2026 DosukaSOL and the PushFPS contributors. Part of PushFPS, a modified version of Veyra.
++//
++// ext-guide: the numbers and the zone of the subtitle band pass as Veyra v2.2.4 had them in SubtitleHoldRule.h, kept
++// under their own names for ExtGuideBandHold (ExtGuideBandHold.h says why). Veyra's own header of this tree carries
++// its current rule and its current, larger zone; nothing here follows it. The zone is also the rectangle in which the
++// screen text finder of ext-guide is lenient (the graph hands it to the capture thread), so a change of the zone is a
++// change of the finder too.
++#include "veyra/pipeline/SubtitleHoldRule.h"   // overlay::Zone, the type the graph reads a zone in
++
++namespace veyra::pipeline::extguideband {
++
++// What the rule measures in, for a picture of a given height (the numbers are for 2160 lines).
++struct Rule {
++    int flank = 7;       // a bar's flank is looked for this many pixels to each side (covers bold 4K & dense CJK strokes)
++    int stand = 2;       // counted frames in a row before a pixel has stood (~66 ms at 30 FPS)
++    int longest = 110;   // a bar longer than this along its own direction is not an overlay's
++    int shortest = 3;    // nor one shorter than this (supports compact CJK stroke segments)
++    int fresh = 24;      // a followed bar may have this many pixels outside what is remembered
++    int memory = 60;     // real frames a place stays remembered after a bar was found there
++    int grow = 5;        // the mask is the bars and this many pixels round them (covers black outline + drop shadow)
++    int reach = 28;      // how far the fill looks for a pixel outside the mask
++    int hole = 12;       // a pixel with an accepted bar this near on all four sides is inside a small shape, and masked
++};
++inline constexpr int kBlock = 16;
++inline constexpr int kMaxFlank = 10, kMaxGrow = 6, kMaxReach = 40, kMaxLongest = 160, kMaxHole = 16;
++
++inline int scaled(double value, uint32_t height, int low, int high) {
++    return std::clamp(int(std::floor(value * double(height) / 2160.0 + 0.5)), low, high);
++}
++inline Rule ruleFor(uint32_t height) {
++    Rule r;
++    r.flank = scaled(7, height, 3, kMaxFlank);
++    r.longest = scaled(110, height, 16, kMaxLongest);
++    r.shortest = scaled(3, height, 2, 6);
++    r.fresh = scaled(24, height, 4, 48);
++    r.grow = scaled(5, height, 2, kMaxGrow);
++    r.reach = scaled(28, height, 8, kMaxReach);
++    r.hole = scaled(12, height, 3, kMaxHole);
++    return r;
++}
++// The band where a game draws its subtitles, along the bottom of the picture: the middle 62.5 % of the width and the
++// bottom 400 / 2160 of the height, from 4 % above the bottom edge (GTA 6's lines sit at about 90 % of the height).
++// Whole blocks, on even pixels; `size` is the width, so code that only knows squares sees a zone it cannot take for
++// one (`w != h`).
++inline overlay::Zone zoneFor(uint32_t width, uint32_t height) {
++    overlay::Zone z;
++    uint32_t h = uint32_t(std::floor(400.0 * double(height) / 2160.0 + 0.5)) / kBlock * kBlock;
++    uint32_t w = uint32_t(std::floor(double(width) * 0.625 + 0.5)) / kBlock * kBlock;
++    if (h < 4 * kBlock || w < 4 * kBlock || h > height || w > width) return z;
++    const uint32_t gap = uint32_t(std::floor(double(height) * 0.04 + 0.5));
++    if (h + gap > height) return z;
++    z.w = z.size = w; z.h = h;
++    z.x = ((width - w) / 2) & ~1u;
++    z.y = (height - gap - h) & ~1u;
++    return z;
++}
 +}
 diff --git a/include/veyra/pipeline/ExtGuideCadence.h b/include/veyra/pipeline/ExtGuideCadence.h
 new file mode 100644
@@ -6280,7 +6491,7 @@ index 0000000000000000000000000000000000000000..19dcb85d3e6b179d46ab88abe025e524
 +}
 diff --git a/include/veyra/pipeline/ExtGuideSecondSlot.h b/include/veyra/pipeline/ExtGuideSecondSlot.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..c9966a91d4b84d83217f4919780d30fbcf10b03c
+index 0000000000000000000000000000000000000000..81aba750d5b95696ba9baf5902d3021c7c998871
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideSecondSlot.h
 @@ -0,0 +1,898 @@
@@ -7184,7 +7395,7 @@ index 0000000000000000000000000000000000000000..c9966a91d4b84d83217f4919780d30fb
 +}
 diff --git a/include/veyra/pipeline/ExtGuideSecondSlotEncodeCore.h b/include/veyra/pipeline/ExtGuideSecondSlotEncodeCore.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..4454a652f7af5ea09128ef2cfa07592fa0fcc766
+index 0000000000000000000000000000000000000000..9d7e78d2cd431f2d542d820ecaca49390bc9710b
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideSecondSlotEncodeCore.h
 @@ -0,0 +1,554 @@
@@ -7744,7 +7955,7 @@ index 0000000000000000000000000000000000000000..4454a652f7af5ea09128ef2cfa07592f
 +}
 diff --git a/include/veyra/pipeline/ExtGuideSecondSlotPacketCore.h b/include/veyra/pipeline/ExtGuideSecondSlotPacketCore.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..b044fa828174e6d7e8236fd1bf5d0610f71da9f9
+index 0000000000000000000000000000000000000000..7ee2e42fc3463ba8d4a9442d8e08f27993b36a05
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideSecondSlotPacketCore.h
 @@ -0,0 +1,159 @@
@@ -8826,7 +9037,7 @@ index 0000000000000000000000000000000000000000..01f501e81f525d5d8565d8aa54cc4e83
 +}
 diff --git a/include/veyra/pipeline/ExtGuideUiMaskUpload.h b/include/veyra/pipeline/ExtGuideUiMaskUpload.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..bc8d5d2e0243b58efb7015894fbe8a4622241526
+index 0000000000000000000000000000000000000000..a6ecd46b5678eaccc44477e5503f153b0466292e
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideUiMaskUpload.h
 @@ -0,0 +1,59 @@
@@ -8834,7 +9045,7 @@ index 0000000000000000000000000000000000000000..bc8d5d2e0243b58efb7015894fbe8a46
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +#pragma once
 +// ext-guide: puts the screen-text mask of one game picture (ExtGuideUiMask.h, UiMask: one byte a pixel of a box of the
-+// source picture) into an R8_UNORM texture of the box's size, SubtitleHold's external mask (SubtitleHold::setExternalMask).
++// source picture) into an R8_UNORM texture of the box's size, the external mask of the subtitle band pass (ExtGuideBandHold::setExternalMask).
 +// As GuidanceUpload: record() writes a rotating upload buffer on the CPU and copies it on the caller's list; the texture
 +// ends in NON_PIXEL_SHADER_RESOURCE, owned here (not in the graph's tracker). The texture may take a part of a larger mask:
 +// the w x h window at (offX, offY) of its grid (the subtitle band out of the whole picture's mask). No mask, or one the
@@ -9160,7 +9371,7 @@ index 0000000000000000000000000000000000000000..0efeee0e79d1014953f4e23755b1d3e9
 +}
 diff --git a/include/veyra/pipeline/ExtGuideUpload.h b/include/veyra/pipeline/ExtGuideUpload.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..526a5b73e40dbb7577ba1459c329f0de44c0e66c
+index 0000000000000000000000000000000000000000..e195fbacd150159096e4252a6a0d313b8f3e0f86
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideUpload.h
 @@ -0,0 +1,177 @@
@@ -9601,69 +9812,6 @@ index 0000000000000000000000000000000000000000..74cab43a107f12519c4241514c17b9fa
 +    std::array<Entry,kKeep> ring_{};size_t n_=0;int64_t last_=INT64_MIN/2;uint64_t events_=0;
 +};
 +}
-diff --git a/include/veyra/pipeline/SubtitleHold.h b/include/veyra/pipeline/SubtitleHold.h
-index aa7c127583fe1630ada09851124291c8ee89f3c0..d59cd244720bac8008b8845212f62a698d1f1901 100644
---- a/include/veyra/pipeline/SubtitleHold.h
-+++ b/include/veyra/pipeline/SubtitleHold.h
-@@ -18,6 +18,20 @@ public:
-     //
-     bool initialize(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format, unsigned outputMode,
-                     ID3D12Resource* const shared[2]);
-+    // ext-guide: the light, mask-only form (the screen text pass): its zone is the whole picture, it has no bar finder, and
-+    // its mask step takes the external mask alone (mode 3), except inside `excluded` (the subtitle band pass's zone, which
-+    // that pass handles; zero size = nothing excluded). It fills `shared`, the band pass's copy, after that pass did.
-+    bool initializeMaskOnly(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format, unsigned outputMode,
-+                            ID3D12Resource* const shared[2], overlay::Zone excluded);
-+    // ext-guide: screen text found by other means (ExtGuideUiMask.h, uploaded by ExtGuideUiMaskUpload.h), an R8 texture
-+    // covering the zone at its own size (scaled to the zone). Its owner keeps it in NON_PIXEL_SHADER_RESOURCE; this pass
-+    // never transitions it. mode 0 = not used, 1 = this pass's own bars or the external mask, 2 = the external mask only,
-+    // 3 = the external mask only, outside the excluded rectangle (the mask-only form).
-+    // Call before createViews.
-+    void setExternalMask(ID3D12Resource* texture, uint32_t width, uint32_t height, unsigned mode);
-+    // ext-guide: the mode (0 to 3 as above) for the next updates, chosen per picture by the graph; it stays until set
-+    // again, and setExternalMask starts it at its own mode. Without an external mask it is always 0.
-+    void setMaskMode(unsigned mode) { maskMode_ = external_ && mode <= 3 ? mode : 0; }
-     // real[0..1]: the graph's two real-frame textures by parity; generated: its generated-frame textures.
-     void createViews(ID3D12Device* device, DescriptorStager& stager, ID3D12Resource* const real[2],
-                      ID3D12Resource* const* generated, unsigned generatedCount, ID3D12Resource* const detection[2]);
-@@ -36,6 +50,9 @@ public:
-     std::string describe() const;
- private:
-     void constants(float* c, unsigned stage, bool reset) const;
-+    bool updateMaskOnly(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned parity);
-+    bool maskOnly_ = false;                           // the light form (initializeMaskOnly)
-+    overlay::Zone excluded_;                          // its excluded rectangle
-     uint32_t width_ = 0, height_ = 0;
-     unsigned outputMode_ = 0, generatedCount_ = 0;
-     DXGI_FORMAT format_ = DXGI_FORMAT_UNKNOWN;
-@@ -56,5 +73,8 @@ private:
-     ID3D12Resource* real_[2]{};
-     ID3D12Resource* detection_[2]{};
-     ID3D12Resource* generated_[kMaxGenerated]{};
-+    ID3D12Resource* external_ = nullptr;              // the external mask (setExternalMask), not owned
-+    uint32_t externalW_ = 0, externalH_ = 0;
-+    unsigned externalMode_ = 0, maskMode_ = 0;     // the mode given at setExternalMask; the one the mask step uses now
- };
- }
-diff --git a/include/veyra/pipeline/SubtitleHoldRule.h b/include/veyra/pipeline/SubtitleHoldRule.h
-index 8f3576e7b2916f138f750de0e05d58f7f5909511..6d4750eb12f1a416a61d0ae3dcc390f467e54140 100644
---- a/include/veyra/pipeline/SubtitleHoldRule.h
-+++ b/include/veyra/pipeline/SubtitleHoldRule.h
-@@ -28,9 +28,11 @@
- //
- // Everything here is the rule itself, without graphics: the shaders (shaders/PushOverlay*.hlsl) are the same
- // statements, and tests/integration/PushGpuTests.cpp compares them with this file pixel by pixel. Change both
--// together. The numbers were found on real frames of a real game (five clips, 23 November 2026) and are not to
--// be changed without running that study again: a rule of this kind that is a little too eager draws artifacts
--// round everything that moves (PushHudStill.h says how that went).
-+// together. Not part of this rule: the external mask of ext-guide (SubtitleHold::setExternalMask, screen text found
-+// with the game's own motion), which the mask step can add to the bars or use alone; without one (mode 0, the
-+// default) the shaders are this rule unchanged. The numbers were found on real frames of a real game (five clips,
-+// 23 November 2026) and are not to be changed without running that study again: a rule of this kind that is a
-+// little too eager draws artifacts round everything that moves (PushHudStill.h says how that went).
- #include <algorithm>
- #include <cmath>
- #include <cstdint>
 diff --git a/include/veyra/sink/WasapiAudioSink.h b/include/veyra/sink/WasapiAudioSink.h
 index 59e4cd2ec21b978a0e5b1d5700f0301e145e820d..9d35f873a6489cd9b107600e22c4820ab1cf9a69 100644
 --- a/include/veyra/sink/WasapiAudioSink.h
@@ -9681,10 +9829,10 @@ index 59e4cd2ec21b978a0e5b1d5700f0301e145e820d..9d35f873a6489cd9b107600e22c4820a
      IAudioClient* client_ = nullptr;
      IAudioRenderClient* render_ = nullptr;
 diff --git a/qml/Veyra/Main.qml b/qml/Veyra/Main.qml
-index e9e41b2a598862fece596a562f26668e3fcd2072..16878573184d8c3aa6bb55e62873d067508c5d54 100644
+index 37898b37966201fef11ae700c8f02f75b948533f..4c244c0d3cecbec8ccd14ad795a44d494489ac08 100644
 --- a/qml/Veyra/Main.qml
 +++ b/qml/Veyra/Main.qml
-@@ -551,19 +551,116 @@ Window {
+@@ -716,19 +716,116 @@ Window {
      // Set before the visibility changes: Windows resizes the window first, and the
      // cinema rule would otherwise snap that fullscreen size back to the film.
      property bool fullTarget: false
@@ -9803,7 +9951,7 @@ index e9e41b2a598862fece596a562f26668e3fcd2072..16878573184d8c3aa6bb55e62873d067
      }
      property bool fullLocked: false
      // Fullscreen quick-adjust panel (Home): the professional mode's own controls
-@@ -604,6 +701,15 @@ Window {
+@@ -769,6 +866,15 @@ Window {
      }
      onFullscreenChanged: {
          veyra.setPresentationFullscreen(fullscreen)
@@ -9819,7 +9967,7 @@ index e9e41b2a598862fece596a562f26668e3fcd2072..16878573184d8c3aa6bb55e62873d067
          fullTarget = fullscreen
          if (!fullscreen) {
              fullLocked = false
-@@ -647,6 +753,7 @@ Window {
+@@ -812,6 +918,7 @@ Window {
      }
      function toggleFullscreen() {
          if (fullRestorePending) return
@@ -9827,7 +9975,7 @@ index e9e41b2a598862fece596a562f26668e3fcd2072..16878573184d8c3aa6bb55e62873d067
          if (!fullscreen && veyra.fullscreenMemorySafe === false) {
              toast.show(qsTr("本次播放检测到全屏显存持续增长，请使用窗口播放；重新打开片源后可再次测试全屏。"), true)
              veyra.logUi("ui-fullscreen", "blocked after sustained video-memory growth")
-@@ -659,8 +766,12 @@ Window {
+@@ -824,8 +931,12 @@ Window {
          }
          fullRestoreVisibility = maximized ? Window.Maximized : Window.Windowed
          fullTarget = true
@@ -9842,7 +9990,7 @@ index e9e41b2a598862fece596a562f26668e3fcd2072..16878573184d8c3aa6bb55e62873d067
          const origin = target ? veyra.fullscreenDisplayId(root) : ""
          if (target && origin !== target && maximized) {
              // Let Windows restore the normal rectangle before saving it and
-@@ -1264,6 +1375,7 @@ Window {
+@@ -1474,6 +1585,7 @@ Window {
      // Toasts: a refused edit, a finished export, a failed open.
      UpdateBanner {
          id: updateBanner
@@ -9850,7 +9998,7 @@ index e9e41b2a598862fece596a562f26668e3fcd2072..16878573184d8c3aa6bb55e62873d067
          z: 35
          anchors.top: parent.top
          anchors.topMargin: 12
-@@ -1277,7 +1389,9 @@ Window {
+@@ -1487,7 +1599,9 @@ Window {
      }
      Connections {
          target: veyra.updates
@@ -9861,7 +10009,7 @@ index e9e41b2a598862fece596a562f26668e3fcd2072..16878573184d8c3aa6bb55e62873d067
      }
      // pages.css .canvas-toast: top 12px, padding 7px 12px, from translate -8px and
      // opacity 0; .on: opacity .2s, translate .45s --spring; hidden after 2600 ms.
-@@ -1303,11 +1417,19 @@ Window {
+@@ -1513,11 +1627,19 @@ Window {
          border.color: toast.isError ? Qt.rgba(1, 0.365, 0.365, 0.4)
                       : toast.isWarning ? Theme.warn : Qt.rgba(0.239, 0.863, 0.518, 0.35)
          opacity: on ? 1 : 0
@@ -9882,7 +10030,7 @@ index e9e41b2a598862fece596a562f26668e3fcd2072..16878573184d8c3aa6bb55e62873d067
              toast.message = message
              toast.isError = error
              toast.isWarning = warning
-@@ -1337,7 +1459,7 @@ Window {
+@@ -1547,7 +1669,7 @@ Window {
          readonly property string warningText: veyra.backendWarning || ""
          onWarningTextChanged: if (warningText !== dismissedText) dismissedText = ""
          z: 32
@@ -9891,7 +10039,7 @@ index e9e41b2a598862fece596a562f26668e3fcd2072..16878573184d8c3aa6bb55e62873d067
          anchors.horizontalCenter: parent.horizontalCenter
          anchors.top: parent.top
          anchors.topMargin: 14 + root.topChromeInset
-@@ -1377,7 +1499,7 @@ Window {
+@@ -1587,7 +1709,7 @@ Window {
          objectName: "videoCover"
          property real coverRadius: 9
          z: 32
@@ -9900,7 +10048,7 @@ index e9e41b2a598862fece596a562f26668e3fcd2072..16878573184d8c3aa6bb55e62873d067
          anchors.left: parent.left
          anchors.top: parent.top
          anchors.leftMargin: 16
-@@ -1405,8 +1527,7 @@ Window {
+@@ -1615,8 +1737,7 @@ Window {
      // 性能诊断 (设置 → 性能 / 关于): the dialog, a timer pill while it records, and
      // Ctrl+Alt+M to mark a stutter. The pill is a video cover: over a fullscreen
      // picture its hole forces system composition, so the recording would measure
@@ -9910,7 +10058,7 @@ index e9e41b2a598862fece596a562f26668e3fcd2072..16878573184d8c3aa6bb55e62873d067
      PerfDiagnosticsDialog { id: perfDialog }
      Rectangle {
          id: perfPill
-@@ -1415,9 +1536,8 @@ Window {
+@@ -1625,9 +1746,8 @@ Window {
          readonly property var diag: veyra.perfDiagnostics
          readonly property bool recording: diag && diag.state === "recording"
          readonly property bool finished: diag && (diag.state === "analyzing" || diag.state === "done")
@@ -9921,14 +10069,348 @@ index e9e41b2a598862fece596a562f26668e3fcd2072..16878573184d8c3aa6bb55e62873d067
          anchors.right: parent.right
          anchors.top: parent.top
          anchors.topMargin: 10
-@@ -1685,6 +1805,7 @@ Window {
+@@ -1895,6 +2015,7 @@ Window {
          function onPageChanged() { if (introLoader.item && root.page !== "home") introLoader.item.dismiss() }
      }
      Component.onCompleted: {
 +        refreshFullscreenDisplays()
          veyra.updates.startAutomaticCheck()
+         veyra.gameSubUpdates.automaticCheck()
          applyStartupSize()
-         // Open on the configured page: the user's saved preference, or the
+diff --git a/shaders/ExtGuideBandHold.hlsl b/shaders/ExtGuideBandHold.hlsl
+new file mode 100644
+index 0000000000000000000000000000000000000000..da3d918add579294937a003e8a524675eca166b6
+--- /dev/null
++++ b/shaders/ExtGuideBandHold.hlsl
+@@ -0,0 +1,212 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (C) 2026 DosukaSOL and the PushFPS contributors. Part of PushFPS, a modified version of Veyra.
++// ext-guide: kept as it was on Veyra v2.2.4 (PushOverlay.hlsl), under its own name, for ExtGuideBandHold
++// (ExtGuideBandHold.h says why). Not Veyra's current rule: that is PushOverlay.hlsl of this tree.
++// PushFPS Crosshair Hold, the steps of one real frame (pipeline/PushOverlay.h is the same rule without
++// graphics, statement for statement: change both together). One shader, the step chosen by `stage`; the
++// textures in t0..t2 and u0..u1 are what that step needs:
++//   0 blocks   t0 this real frame, t1 the one before          u0 per block of 16 x 16: 1 when its picture moves
++//   1 decide   t0 the blocks                                  u0 one texel: 1 when the zone moves
++//   2 count    t0 this real frame, t1 that texel, t2 blocks   u0 the counts, four kinds a pixel (read and written)
++//   3 judge    t0 the counts, t1 the memory before            u0 1 where a bar is accepted, u1 the memory after
++//   4 mask     t0 the accepted bars, t2 the external mask      u0 the mask: the bars, a few pixels round them, and the inside of a small closed shape
++//              (ext-guide, ExtGuideBandHold::setExternalMask: screen text found by other means, at its own size; externalMode 0 not
++//              used, 1 added to the bars, 2 the mask alone, 3 the mask alone outside an excluded rectangle (the mask-only
++//              form, which runs only this step). With 0 this step is the rule of Veyra v2.2.4's SubtitleHoldRule.h unchanged.)
++// Everything but the two frames is the size of the zone and addressed in the zone's own pixels. (The fill is
++// ExtGuideBandHoldFill.hlsl: it writes a frame, and a texture of a frame's format is only ever written here, never read
++// back through the same view.)
++Texture2D<float4> texA : register(t0);
++Texture2D<float4> texB : register(t1);
++Texture2D<float4> texC : register(t2);
++RWTexture2D<float4> outA : register(u0);
++RWTexture2D<float4> outB : register(u1);
++cbuffer Constants : register(b0) {
++    uint zoneX, zoneY, zoneSize, stage;
++    uint outputMode, reset, flank, stand;      // outputMode: 0 sRGB, 1 scRGB (linear), 2 PQ
++    uint longest, shortest, fresh, memory;
++    uint grow, reach, blocks, hole;
++    // PushFPS Subtitle Hold: a zone may be a rectangle. zoneSize and blocks are its width, these its height
++    // (for the crosshair's square, zoneHeight = zoneSize and blocksY = blocks).
++    // ext-guide: the external mask of the mask step (t2): 0 not used, 1, 2 or 3; its size as width | height << 16.
++    // Mode 3 is ExtGuideBandHold's mask-only form (the whole picture, no bar finder): there flank, stand, longest and shortest
++    // carry the x, y, w and h of the rectangle the mask is never applied in (the subtitle band pass's zone).
++    uint zoneHeight, blocksY, externalMode, externalSize;
++};
++static const float kContrast = 0.08;
++static const float kMoveRatio = 1.25;
++static const float kMoveFloor = 0.0025 * 0.0025;
++static const int kMoveShareDivisor = 16;
++static const int kBlock = 16;
++static const int kNearBlocks = 2;      // a frame counts for a pixel when a block this near to its own moves
++static const int kMaxFlank = 10, kMaxGrow = 6, kMaxLongest = 160, kMaxHole = 16;
++
++float perceptual1(float v) { return outputMode == 1 ? sqrt(max(v, 0) / 2.5) : v; }
++float lumaOf(float3 c) { return 0.2126 * perceptual1(c.r) + 0.7152 * perceptual1(c.g) + 0.0722 * perceptual1(c.b); }
++bool inZone(int2 p) { return p.x >= 0 && p.y >= 0 && p.x < int(zoneSize) && p.y < int(zoneHeight); }
++float lumaA(int2 p) { return lumaOf(texA[p + int2(zoneX, zoneY)].rgb); }   // the frame in t0, at a pixel of the zone
++float lumaB(int2 p) { return lumaOf(texB[p + int2(zoneX, zoneY)].rgb); }   // the frame in t1
++
++bool barAt(int2 p, int kind, out float outerFlank, out float centerLuma) {
++    const float sign = kind < 2 ? 1.0 : -1.0;
++    const int2 d = (kind & 1) != 0 ? int2(0, 1) : int2(1, 0);
++    centerLuma = lumaA(p);
++    const float here = sign * centerLuma;
++    float a = 1e30, b = 1e30;
++    [loop] for (int i = 1; i <= int(flank) && i <= kMaxFlank; ++i) {
++        const int2 q = p - i * d, r = p + i * d;
++        if (inZone(q)) a = min(a, sign * lumaA(q));
++        if (inZone(r)) b = min(b, sign * lumaA(r));
++    }
++    outerFlank = max(a, b);
++    return here - a >= kContrast && here - b >= kContrast;
++}
++float nextCount(float count, bool bar, bool moving) {
++    if (bar) {
++        const float c = count >= 1.0 ? count : 1.0;
++        return moving ? min(c + 1.0, 255.0) : c;
++    }
++    const float c = count <= -1.0 ? count : -1.0;
++    return moving ? max(c - 1.0, -float(stand) - 1.0) : c;
++}
++bool isBar(float count) { return count >= 1.0; }
++bool hasStood(float count) { return count >= float(stand) + 1.0; }
++bool longNoBar(float count) { return count <= -float(stand) - 1.0; }
++float pick(float4 v, int kind) { return kind == 0 ? v.x : kind == 1 ? v.y : kind == 2 ? v.z : v.w; }
++
++// x: accepted, y: found
++float2 judge(int2 p, int kind) {
++    const float own = pick(texA[p], kind);
++    if (!isBar(own)) return float2(0, 0);
++    const int2 d = (kind & 1) != 0 ? int2(1, 0) : int2(0, 1);
++    bool stood = hasStood(own);
++    int length = 1;
++    int known = (reset == 0 && pick(texB[p], kind) > 0) ? 1 : 0;
++    float beyond0 = 0, beyond1 = 0;
++    [loop] for (int side = 0; side < 2; ++side) {
++        const int way = side != 0 ? 1 : -1;
++        int2 q = p;
++        bool ended = false;
++        [loop] for (int i = 0; i <= kMaxLongest; ++i) {
++            q += way * d;
++            if (!inZone(q)) return float2(0, 0);                 // the bar reaches the zone's edge
++            const float c = pick(texA[q], kind);
++            if (!isBar(c)) { if (side == 0) beyond0 = c; else beyond1 = c; ended = true; break; }
++            if (++length > int(longest)) return float2(0, 0);
++            stood = stood && hasStood(c);
++            known += (reset == 0 && pick(texB[q], kind) > 0) ? 1 : 0;
++        }
++        if (!ended) return float2(0, 0);
++    }
++    if (length < int(shortest)) return float2(0, 0);
++    if (stood && longNoBar(beyond0) && longNoBar(beyond1)) return float2(1, 1);
++    return float2((known >= int(shortest) && length - known <= int(fresh)) ? 1 : 0, 0);
++}
++
++[numthreads(8, 8, 1)]
++void main(uint3 id : SV_DispatchThreadID) {
++    const int2 p = int2(id.xy);
++    if (stage == 0) {                       // does this block's picture move
++        if (id.x >= blocks || id.y >= blocksY) return;
++        float change = 0, detail = 0;
++        if (reset == 0) {
++            [loop] for (int y = 0; y < kBlock; ++y)
++                [loop] for (int x = 0; x < kBlock; ++x) {
++                    const int2 q = p * kBlock + int2(x, y);
++                    const float now = lumaA(q), before = lumaB(q);
++                    const float dd = before - now;
++                    change += dd * dd;
++                    float g = 0;
++                    if (q.x > 0) { const float u = before - lumaB(q - int2(1, 0)), v = now - lumaA(q - int2(1, 0)); g += u * u + v * v; }
++                    if (q.y > 0) { const float u = before - lumaB(q - int2(0, 1)), v = now - lumaA(q - int2(0, 1)); g += u * u + v * v; }
++                    // Exclude static high-contrast subtitle stroke edges from inflating spatial detail
++                    // and suppressing motion detection inside semi-transparent subtitle backing bars.
++                    if (abs(dd) > 0.008 || g < 0.04) detail += g * 0.5;
++                }
++            const float n = float(kBlock * kBlock);
++            change /= n; detail /= n;
++        }
++        outA[p] = float4((reset == 0 && change > kMoveFloor && change >= kMoveRatio * (detail + 1e-7)) ? 1 : 0, 0, 0, 0);
++        return;
++    }
++    if (stage == 1) {                       // does the zone move: 1/16 of its blocks
++        if (id.x != 0 || id.y != 0) return;
++        int moving = 0;
++        [loop] for (uint y = 0; y < blocksY; ++y)
++            [loop] for (uint x = 0; x < blocks; ++x) moving += texA[int2(x, y)].x > 0.5 ? 1 : 0;
++        outA[int2(0, 0)] = float4((reset == 0 && moving * kMoveShareDivisor >= int(blocks * blocksY)) ? 1 : 0, 0, 0, 0);
++        return;
++    }
++    if (id.x >= zoneSize || id.y >= zoneHeight) return;
++    if (stage == 2) {                       // the counts: a frame counts when the zone moves, and the picture near this pixel with it
++        const bool zoneMoving = (reset == 0 && texB[int2(0, 0)].x > 0.5);
++        bool nearMoving = false;
++        if (zoneMoving) {
++            const int2 b = min(p / kBlock, int2(int(blocks) - 1, int(blocksY) - 1));
++            [loop] for (int j = max(b.y - kNearBlocks, 0); j <= min(b.y + kNearBlocks, int(blocksY) - 1); ++j)
++                [loop] for (int i = max(b.x - kNearBlocks, 0); i <= min(b.x + kNearBlocks, int(blocks) - 1); ++i)
++                    if (texC[int2(i, j)].x > 0.5) nearMoving = true;
++        }
++        const float4 c = reset != 0 ? float4(0, 0, 0, 0) : outA[p];
++        float f0, l0, f1, l1, f2, l2, f3, l3;
++        const bool b0 = barAt(p, 0, f0, l0);
++        const bool b1 = barAt(p, 1, f1, l1);
++        const bool b2 = barAt(p, 2, f2, l2);
++        const bool b3 = barAt(p, 3, f3, l3);
++        // Bright text strokes inside a semi-transparent or opaque dark subtitle backing bar still
++        // count whenever the subtitle zone moves, and dark backing pixels at bar ends count down.
++        const bool darkBand0 = zoneMoving && ((b0 && l0 >= 0.40 && f0 <= 0.28 && (l0 - f0) >= 0.20) || (!b0 && l0 <= 0.28));
++        const bool darkBand1 = zoneMoving && ((b1 && l1 >= 0.40 && f1 <= 0.28 && (l1 - f1) >= 0.20) || (!b1 && l1 <= 0.28));
++        outA[p] = float4(nextCount(c.x, b0, nearMoving || darkBand0), nextCount(c.y, b1, nearMoving || darkBand1),
++                         nextCount(c.z, b2, nearMoving), nextCount(c.w, b3, nearMoving));
++        return;
++    }
++    if (stage == 3) {                       // which bars are found or followed, and what is remembered
++        const float4 before = reset != 0 ? float4(0, 0, 0, 0) : texB[p];
++        float4 after;
++        bool accepted = false;
++        [unroll] for (int kind = 0; kind < 4; ++kind) {
++            const float2 j = judge(p, kind);
++            accepted = accepted || j.x > 0.5;
++            const float m = j.y > 0.5 ? float(memory) : max(pick(before, kind) - 1.0, 0.0);
++            if (kind == 0) after.x = m; else if (kind == 1) after.y = m; else if (kind == 2) after.z = m; else after.w = m;
++        }
++        outA[p] = float4(accepted ? 1 : 0, 0, 0, 0);
++        outB[p] = after;
++        return;
++    }
++    {                                       // stage 4, the mask: the accepted bars and a few pixels round them
++        bool any = false;
++        if (externalMode < 2) {             // modes 2 and 3: the external mask alone decides
++            const int g = min(int(grow), kMaxGrow);
++            [loop] for (int j = -g; j <= g; ++j)
++                [loop] for (int i = -g; i <= g; ++i) {
++                    const int2 q = p + int2(i, j);
++                    if (i * i + j * j <= g * g + 1 && inZone(q) && texA[q].x > 0.5) any = true;
++                }
++            if (!any) {                     // inside a small closed shape: an accepted bar near on all four sides
++                static const int2 dirs[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
++                const int h = min(int(hole), kMaxHole);
++                bool all = true;
++                [loop] for (int n = 0; n < 4; ++n) {
++                    bool hit = false;
++                    [loop] for (int k = 1; k <= h; ++k) {
++                        const int2 q = p + dirs[n] * k;
++                        if (inZone(q) && texA[q].x > 0.5) { hit = true; break; }
++                    }
++                    if (!hit) { all = false; break; }
++                }
++                any = all;
++            }
++        }
++        if (externalMode != 0) {            // the external mask's pixel under this zone pixel (zone -> mask size, whole pixels)
++            const uint2 size = uint2(externalSize & 0xFFFFu, externalSize >> 16);
++            const uint2 e = min(uint2(p) * size / uint2(zoneSize, zoneHeight), size - 1);
++            if (texC[e].x > 0.5) any = true;
++        }
++        // mode 3: nothing inside the excluded rectangle (a zero-size one excludes nothing)
++        if (externalMode == 3 && uint(p.x) - flank < longest && uint(p.y) - stand < shortest) any = false;
++        outA[p] = float4(any ? 1 : 0, 0, 0, 0);
++        return;
++    }
++}
+diff --git a/shaders/ExtGuideBandHoldCompose.hlsl b/shaders/ExtGuideBandHoldCompose.hlsl
+new file mode 100644
+index 0000000000000000000000000000000000000000..92de278888d853a0e86811017a674cb7ce35ef1f
+--- /dev/null
++++ b/shaders/ExtGuideBandHoldCompose.hlsl
+@@ -0,0 +1,53 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (C) 2026 DosukaSOL and the PushFPS contributors. Part of PushFPS, a modified version of Veyra.
++// ext-guide: kept as it was on Veyra v2.2.4 (PushOverlayCompose.hlsl), under its own name, for ExtGuideBandHold
++// (ExtGuideBandHold.h says why). Not Veyra's current rule: that is PushOverlayCompose.hlsl of this tree.
++// PushFPS Crosshair Hold, the step of one generated frame (pipeline/PushOverlay.h, composeAt: the same
++// statements). Where either of the two real frames was filled in before frame generation saw it, the
++// generated frame becomes
++//     lerp(A, B, t) + m * (G - lerp(fA, fB, t))
++// A, B the real frames, fA, fB what frame generation was given, G what it made, m how much of the background
++// shows through the overlay there (from the two frames themselves, over 5 x 5 masked pixels). Only those
++// pixels are written; the rest of the generated frame is never read or touched.
++Texture2D<float4> genTex : register(t0);     // the zone of the generated frame, as it was made (the zone's size)
++Texture2D<float4> realA : register(t1);      // the older real frame
++Texture2D<float4> realB : register(t2);      // the newer
++Texture2D<float4> fillA : register(t3);      // what frame generation was given of the older
++Texture2D<float4> fillB : register(t4);      // and of the newer
++Texture2D<float4> maskA : register(t5);      // the mask the older was filled with (the zone's size)
++Texture2D<float4> maskB : register(t6);      // and the newer's
++RWTexture2D<float4> outTex : register(u0);   // the generated frame
++cbuffer Constants : register(b0) {
++    uint zoneX, zoneY, zoneSize, zoneHeight;   // PushFPS Subtitle Hold: a zone may be a rectangle (zoneSize = its width)
++    float t, pad1, pad2, pad3;
++};
++static const float kWeightFloor = 1e-4;
++bool masked(int2 p) { return p.x >= 0 && p.y >= 0 && p.x < int(zoneSize) && p.y < int(zoneHeight) && (maskA[p].x > 0.5 || maskB[p].x > 0.5); }
++
++[numthreads(8, 8, 1)]
++void main(uint3 id : SV_DispatchThreadID) {
++    if (id.x >= zoneSize || id.y >= zoneHeight) return;
++    const int2 p = int2(id.xy);
++    if (!masked(p)) return;
++    const int2 zone = int2(zoneX, zoneY);
++    const float3 a = realA[p + zone].rgb, b = realB[p + zone].rgb;
++    // An unchanged stroke in both masks is opaque here. Tolerate small codec/capture noise
++    // so moving background around a thin outline does not leak into steady subtitle strokes.
++    if (maskA[p].x > 0.5 && maskB[p].x > 0.5 && all(abs(a - b) <= 0.012)) {
++        outTex[p + zone] = float4(lerp(a, b, t), genTex[p].a);
++        return;
++    }
++    float num = 0, den = 0;
++    [loop] for (int j = -2; j <= 2; ++j)
++        [loop] for (int i = -2; i <= 2; ++i) {
++            const int2 q = p + int2(i, j);
++            if (!masked(q)) continue;
++            const float3 d = realA[q + zone].rgb - realB[q + zone].rgb;
++            const float3 e = fillA[q + zone].rgb - fillB[q + zone].rgb;
++            num += dot(d, e); den += dot(e, e);
++        }
++    const float m = clamp(num / (den + kWeightFloor), 0.0, 1.0);
++    const float4 g = genTex[p];
++    const float3 fa = fillA[p + zone].rgb, fb = fillB[p + zone].rgb;
++    outTex[p + zone] = float4(a + (b - a) * t + m * (g.rgb - (fa + (fb - fa) * t)), g.a);
++}
+diff --git a/shaders/ExtGuideBandHoldFill.hlsl b/shaders/ExtGuideBandHoldFill.hlsl
+new file mode 100644
+index 0000000000000000000000000000000000000000..fdfbd74186329ad0abf183a32068bdb39b95b16e
+--- /dev/null
++++ b/shaders/ExtGuideBandHoldFill.hlsl
+@@ -0,0 +1,51 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (C) 2026 DosukaSOL and the PushFPS contributors. Part of PushFPS, a modified version of Veyra.
++// ext-guide: kept as it was on Veyra v2.2.4 (PushOverlayFill.hlsl), under its own name, for ExtGuideBandHold
++// (ExtGuideBandHold.h says why). Not Veyra's current rule: that is PushOverlayFill.hlsl of this tree.
++// PushFPS Crosshair Hold, the fill (pipeline/PushOverlay.h, fillAt: the same statements). The frame that frame
++// generation gets is a copy of the real frame; here its masked pixels are filled in from the nearest pixels
++// outside the mask in eight directions, each weighted by one over its distance. A masked pixel with nothing
++// unmasked within reach, and every pixel outside the mask, stays the copy.
++Texture2D<float4> frameTex : register(t0);   // the real frame
++Texture2D<float4> maskTex : register(t1);    // the mask (the zone's size)
++RWTexture2D<float4> outTex : register(u0);   // the frame frame generation gets: only masked pixels are written
++cbuffer Constants : register(b0) {
++    uint zoneX, zoneY, zoneSize, reach;
++    uint zoneHeight, pad0, pad1, pad2;     // PushFPS Subtitle Hold: a zone may be a rectangle (zoneSize = its width)
++};
++static const int kMaxReach = 40;
++bool inZone(int2 p) { return p.x >= 0 && p.y >= 0 && p.x < int(zoneSize) && p.y < int(zoneHeight); }
++
++[numthreads(8, 8, 1)]
++void main(uint3 id : SV_DispatchThreadID) {
++    if (id.x >= zoneSize || id.y >= zoneHeight) return;
++    const int2 p = int2(id.xy);
++    if (!(maskTex[p].x > 0.5)) return;
++    const int2 zone = int2(zoneX, zoneY);
++    static const int2 dirs[8] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1), int2(1, 1), int2(1, -1), int2(-1, 1), int2(-1, -1)};
++    float weight = 0;
++    float3 sum = float3(0, 0, 0);
++    const int farthest = min(int(reach), kMaxReach);
++    [loop] for (int n = 0; n < 8; ++n) {
++        const float unit = (dirs[n].x != 0 && dirs[n].y != 0) ? 1.41421356 : 1.0;
++        [loop] for (int k = 1; k <= farthest; ++k) {
++            const int2 q = p + dirs[n] * k;
++            if (!inZone(q)) break;
++            if (maskTex[q].x > 0.5) continue;
++            const float w = 1.0 / (float(k) * unit);
++            sum += frameTex[q + zone].rgb * w; weight += w;
++            break;
++        }
++    }
++    // Dense, outlined glyphs can cover every near sample. Search farther only for these interiors.
++    if (!(weight > 0)) {
++        [loop] for (int k=farthest+1;k<=min(kMaxReach,3*farthest) && !(weight>0);++k) {
++            [unroll] for(int n=0;n<8;++n) {
++                int2 q=p+dirs[n]*k;
++                if(inZone(q)&&maskTex[q].x<=0.5){sum+=frameTex[q+zone].rgb;weight+=1;}
++            }
++        }
++        if (!(weight>0)) return;
++    }
++    outTex[p + zone] = float4(sum / weight, frameTex[p + zone].a);
++}
 diff --git a/shaders/ExtGuideCatchGrid.hlsl b/shaders/ExtGuideCatchGrid.hlsl
 new file mode 100644
 index 0000000000000000000000000000000000000000..a3be52f3200659086b505ce2bd46c624df4ecbca
@@ -12341,92 +12823,11 @@ index 0000000000000000000000000000000000000000..e8f7851eaa489659236a2b925af154c4
 +    }
 +    outFloor[id.xy] = lowest;
 +}
-diff --git a/shaders/PushOverlay.hlsl b/shaders/PushOverlay.hlsl
-index 7f574a1506d12c54686678910c545d9d0cd1df3a..1c8e12c016ca1f3f5eebb0d2e0d4e3060c591e35 100644
---- a/shaders/PushOverlay.hlsl
-+++ b/shaders/PushOverlay.hlsl
-@@ -7,7 +7,10 @@
- //   1 decide   t0 the blocks                                  u0 one texel: 1 when the zone moves
- //   2 count    t0 this real frame, t1 that texel, t2 blocks   u0 the counts, four kinds a pixel (read and written)
- //   3 judge    t0 the counts, t1 the memory before            u0 1 where a bar is accepted, u1 the memory after
--//   4 mask     t0 the accepted bars                           u0 the mask: the bars, a few pixels round them, and the inside of a small closed shape
-+//   4 mask     t0 the accepted bars, t2 the external mask      u0 the mask: the bars, a few pixels round them, and the inside of a small closed shape
-+//              (ext-guide, SubtitleHold::setExternalMask: screen text found by other means, at its own size; externalMode 0 not
-+//              used, 1 added to the bars, 2 the mask alone, 3 the mask alone outside an excluded rectangle (the mask-only
-+//              form, which runs only this step). With 0 this step is the rule of SubtitleHoldRule.h unchanged.)
- // Everything but the two frames is the size of the zone and addressed in the zone's own pixels. (The fill is
- // PushOverlayFill.hlsl: it writes a frame, and a texture of a frame's format is only ever written here, never read
- // back through the same view.)
-@@ -23,7 +26,10 @@ cbuffer Constants : register(b0) {
-     uint grow, reach, blocks, hole;
-     // PushFPS Subtitle Hold: a zone may be a rectangle. zoneSize and blocks are its width, these its height
-     // (for the crosshair's square, zoneHeight = zoneSize and blocksY = blocks).
--    uint zoneHeight, blocksY, pad0, pad1;
-+    // ext-guide: the external mask of the mask step (t2): 0 not used, 1, 2 or 3; its size as width | height << 16.
-+    // Mode 3 is SubtitleHold's mask-only form (the whole picture, no bar finder): there flank, stand, longest and shortest
-+    // carry the x, y, w and h of the rectangle the mask is never applied in (the subtitle band pass's zone).
-+    uint zoneHeight, blocksY, externalMode, externalSize;
- };
- static const float kContrast = 0.08;
- static const float kMoveRatio = 1.25;
-@@ -169,26 +175,35 @@ void main(uint3 id : SV_DispatchThreadID) {
-     }
-     {                                       // stage 4, the mask: the accepted bars and a few pixels round them
-         bool any = false;
--        const int g = min(int(grow), kMaxGrow);
--        [loop] for (int j = -g; j <= g; ++j)
--            [loop] for (int i = -g; i <= g; ++i) {
--                const int2 q = p + int2(i, j);
--                if (i * i + j * j <= g * g + 1 && inZone(q) && texA[q].x > 0.5) any = true;
--            }
--        if (!any) {                         // inside a small closed shape: an accepted bar near on all four sides
--            static const int2 dirs[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
--            const int h = min(int(hole), kMaxHole);
--            bool all = true;
--            [loop] for (int n = 0; n < 4; ++n) {
--                bool hit = false;
--                [loop] for (int k = 1; k <= h; ++k) {
--                    const int2 q = p + dirs[n] * k;
--                    if (inZone(q) && texA[q].x > 0.5) { hit = true; break; }
-+        if (externalMode < 2) {             // modes 2 and 3: the external mask alone decides
-+            const int g = min(int(grow), kMaxGrow);
-+            [loop] for (int j = -g; j <= g; ++j)
-+                [loop] for (int i = -g; i <= g; ++i) {
-+                    const int2 q = p + int2(i, j);
-+                    if (i * i + j * j <= g * g + 1 && inZone(q) && texA[q].x > 0.5) any = true;
-+                }
-+            if (!any) {                     // inside a small closed shape: an accepted bar near on all four sides
-+                static const int2 dirs[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
-+                const int h = min(int(hole), kMaxHole);
-+                bool all = true;
-+                [loop] for (int n = 0; n < 4; ++n) {
-+                    bool hit = false;
-+                    [loop] for (int k = 1; k <= h; ++k) {
-+                        const int2 q = p + dirs[n] * k;
-+                        if (inZone(q) && texA[q].x > 0.5) { hit = true; break; }
-+                    }
-+                    if (!hit) { all = false; break; }
-                 }
--                if (!hit) { all = false; break; }
-+                any = all;
-             }
--            any = all;
-         }
-+        if (externalMode != 0) {            // the external mask's pixel under this zone pixel (zone -> mask size, whole pixels)
-+            const uint2 size = uint2(externalSize & 0xFFFFu, externalSize >> 16);
-+            const uint2 e = min(uint2(p) * size / uint2(zoneSize, zoneHeight), size - 1);
-+            if (texC[e].x > 0.5) any = true;
-+        }
-+        // mode 3: nothing inside the excluded rectangle (a zero-size one excludes nothing)
-+        if (externalMode == 3 && uint(p.x) - flank < longest && uint(p.y) - stand < shortest) any = false;
-         outA[p] = float4(any ? 1 : 0, 0, 0, 0);
-         return;
-     }
 diff --git a/src/engine/EngineController.cpp b/src/engine/EngineController.cpp
-index f3b6de6aa160f43bc735837dfdfbe8a4910ac4d9..f3a85476b47a0caf337ff023da673de139f2b738 100644
+index 5416985fca8740eb4200b75184dbf16ee6476e7c..95e787c9ee08d9068fbe929933df760270b6d0a3 100644
 --- a/src/engine/EngineController.cpp
 +++ b/src/engine/EngineController.cpp
-@@ -52,6 +52,11 @@
+@@ -54,6 +54,11 @@
  #include "veyra/source/RemotePlaySessionSource.h"
  #endif
  #include "veyra/pipeline/CaptureUploadFrame.h"
@@ -12438,7 +12839,7 @@ index f3b6de6aa160f43bc735837dfdfbe8a4910ac4d9..f3a85476b47a0caf337ff023da673de1
  #include "veyra/pipeline/EnhanceGraph.h"
  #include "veyra/pipeline/VfgAmdDmlBackend.h"
  #include "veyra/pipeline/VfgBackend.h"
-@@ -259,6 +264,34 @@ EngineController::~EngineController(){
+@@ -264,6 +269,34 @@ EngineController::~EngineController(){
      // reaches hangPreviousStatus_ (declared after watchdog_).
      watchdog_.reset();
  }
@@ -12473,7 +12874,7 @@ index f3b6de6aa160f43bc735837dfdfbe8a4910ac4d9..f3a85476b47a0caf337ff023da673de1
  void EngineController::dispatch(){
      for(;;){std::function<void()> task;{std::unique_lock lock(mutex_);wake_.wait(lock,[&]{return shutdown_||bool(pending_);});if(shutdown_)break;task=std::move(pending_);pending_={};busy_=true;stop_=false;}
          try{task();}catch(const std::exception&){status(L"任务异常，已停止；请查看诊断",true);}
-@@ -1023,6 +1056,11 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -1040,6 +1073,11 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
      HWND provisionalCaptureSurface=nullptr;
      LiveScreenshot liveScreenshot;
      PresentCaptureFanout capturesWithScreenshot(captures_, liveScreenshot);
@@ -12485,19 +12886,19 @@ index f3b6de6aa160f43bc735837dfdfbe8a4910ac4d9..f3a85476b47a0caf337ff023da673de1
      const auto publishScreenshot = [&](const LiveScreenshot::Result& result) {
          std::lock_guard lock(mutex_);
          if (snapshot_.sessionId != runSessionId) return;
-@@ -1041,7 +1079,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -1058,7 +1096,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
          }
      };
      auto presenter=std::make_unique<VideoPresenter>();
--    presenter->setCapture(&captures_);presenter->setDisplayStates(&displayStates_);
-+    presenter->setCapture(chosenCapture());presenter->setBackBufferCatch(catchBackOn_?&catchBackGrid_:nullptr);presenter->setDisplayStates(&displayStates_);
+-    presenter->setCapture(&captures_);presenter->setDisplayStates(&displayStates_);presenter->setOverlays(&displayOverlays_);
++    presenter->setCapture(chosenCapture());presenter->setBackBufferCatch(catchBackOn_?&catchBackGrid_:nullptr);presenter->setDisplayStates(&displayStates_);presenter->setOverlays(&displayOverlays_);
      auto& coreCache=gpu->core;auto& recentGraphCache=gpu->recent;auto& graph=gpu->graph;
      CaptureGraphPreparation capturePreparation;
      auto& graphBytes=gpu->graphBytes;auto cacheBudgetPolledAt=Clock::now();
-@@ -1752,6 +1790,29 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
-             std::wstring startupWarning;
-             constexpr auto startupFailedText=L"增强初始化失败，继续播放原画。详细原因见日志";
-             unsigned startupFailures=0;
+@@ -1815,6 +1853,29 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+                 desc.hdrOutput=raw.settings.useHdrPreview(desc.hdrInput,displayHdrActive());
+                 desc.compatibilityPreflight={};
+             };
 +            // ext-guide: extguide.ini next to the exe. textmask is read once here, before the first graph of this run is set up,
 +            // so that graph already switches the subtitle protection on for the text mask; the reload below follows changes.
 +            // Only a capture card carries the game's data; any other source never gets the subtitle protection switched on, and
@@ -12524,10 +12925,10 @@ index f3b6de6aa160f43bc735837dfdfbe8a4910ac4d9..f3a85476b47a0caf337ff023da673de1
              bool previewInitialized=false;
              if(captureStarting){
                  const bool finalHdr=gd.hdrOutput;
-@@ -2019,6 +2080,32 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
-             ProviderSubmissionCounter xessSubmissions;
+@@ -2071,6 +2132,32 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
              double playbackSpeedLastPts=0;Clock::time_point playbackSpeedLastWall{};
              CaptureHalfRate captureSampler;
+             uint64_t halfRateRetainedExactReferenceSource=0,halfRateRetainedExactPicture=0;
 +            // ext-guide: GTA VI data pictures on the card: dropped before the 60->30 sampler, paired +offset GAME pictures.
 +            // format v2: frame counter (new / repeated / lost data pictures); header rule
 +            extguide::Decider egDecider;extguide::FortyGate eg40Gate;extguide::Pairing egPair;extguide::CounterTrack egTrack;extguide::V2Gate egGate;
@@ -12557,7 +12958,7 @@ index f3b6de6aa160f43bc735837dfdfbe8a4910ac4d9..f3a85476b47a0caf337ff023da673de1
              CapturePreviewClock capturePreviewClock;
              // Auto removal follows picture changes and keeps content timestamps.
              // Both half-rate variants sample before the graph and align to
-@@ -3335,7 +3422,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -3489,7 +3576,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
  #endif
                  if (liveScreenshot.active()) {
                      if (auto result = liveScreenshot.poll()) publishScreenshot(*result);
@@ -12566,7 +12967,7 @@ index f3b6de6aa160f43bc735837dfdfbe8a4910ac4d9..f3a85476b47a0caf337ff023da673de1
                  }
                  // Playing video and capture share the presenter's asynchronous
                  // readback. Paused file frames and still-image export use the
-@@ -3354,7 +3441,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -3508,7 +3595,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                          ? pipeline::hdrToneMapPeak(graph->sourceColor()).nits
                          : 1000.0f;
                      liveScreenshot.request(std::move(save), saveHdrMode, hdrPeakNits);
@@ -12575,16 +12976,16 @@ index f3b6de6aa160f43bc735837dfdfbe8a4910ac4d9..f3a85476b47a0caf337ff023da673de1
                  } else if(!save.empty()){try{sink::RgbaImage result;auto e=std::filesystem::path(save).extension().wstring();for(auto& c:e)c=towlower(c);
                      const auto saved=[this](const std::wstring& path,const std::wstring& secondaryPath,bool convertedToSdr,const std::wstring& message){
                          {std::lock_guard lock(mutex_);snapshot_.savedFramePath=path;snapshot_.savedFrameSecondaryPath=secondaryPath;snapshot_.savedFrameConvertedToSdr=convertedToSdr;}
-@@ -4171,7 +4258,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -4378,7 +4465,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                          graph=std::move(prepared.graph);
                          if(prepared.presenter){
                              std::swap(presenter,prepared.presenter);
 -                            presenter->setCapture(liveScreenshot.needsFrame() ? &capturesWithScreenshot : &captures_);
 +                            presenter->setCapture(chosenCapture());presenter->setBackBufferCatch(catchBackOn_?&catchBackGrid_:nullptr);
                              presenter->setDisplayStates(&displayStates_);
+                             presenter->setOverlays(&displayOverlays_);
                              presenterGeneration=0;
-                             provisionalCaptureSurface=nullptr;
-@@ -4379,7 +4466,275 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -4603,7 +4690,275 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                      presentationGenerationResetRequired(reset,pkt.flags);
                  if(cadenceBoundary){captureSampler.reset();resetDisplayLock();}
                  const int64_t samplePts100ns=captureClockCorrected?pkt.pts.to100ns():driverPts100ns;
@@ -12861,7 +13262,7 @@ index f3b6de6aa160f43bc735837dfdfbe8a4910ac4d9..f3a85476b47a0caf337ff023da673de1
                      const auto interval=capturePeriod;
                      pipeline::PictureReference::Result picture;
                      const auto compareStart=Clock::now();
-@@ -4424,7 +4779,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -4648,7 +5003,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                      pacingLastPts=contentPts;pacingHaveLast=true;
                      pkt.pts={contentPts,10000000};
                      if(contentInterval>0)pkt.duration={contentInterval,10000000};
@@ -12870,7 +13271,7 @@ index f3b6de6aa160f43bc735837dfdfbe8a4910ac4d9..f3a85476b47a0caf337ff023da673de1
                      const auto interval=capturePeriod;
                      const auto* upload=pipeline::captureUploadFrame(frame);
                      const uint64_t* picture=upload&&upload->pictureValid?&upload->pictureId:nullptr;
-@@ -5093,6 +5448,9 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -5398,6 +5753,9 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                                  capturePairDryFeasible?FgDryRun:stretchedHold?FgLateShort:held?FgSettling:fullTierCooling?FgCooling:!sustainable?FgUnsustainable:shortPair?FgLateShort:FgLate;
                              ++fgReasons[reason];
                              fgSeeded+=seeded;
@@ -12880,10 +13281,10 @@ index f3b6de6aa160f43bc735837dfdfbe8a4910ac4d9..f3a85476b47a0caf337ff023da673de1
                              capturePairShort=reason==FgLateShort||stretchedHold;
                              capturePairSkipExcused=reason==FgLateShort||reason==FgDryRun||stretchedHold;
                              capturePairHeldProbe=heldProbe&&decision==pipeline::EnhanceGraph::FgDecision::Evaluate;
-@@ -5299,6 +5657,23 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
-                     {OnExit processingDone{[&]{processingGraph=false;}};
-                     // The first checkpoint: a frame due before the graph's first one.
-                     if(!historyReset)presentDuringProcess();
+@@ -5616,6 +5974,23 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+                             preblitOrderOk=presenter->orderGraphAfterPreblit(ring.queue());
+                     };
+                     if(!historyReset)checkpoint();
 +                    const bool egFreezeNow=egAfterFreeze;   // this picture follows a freeze: for the graph and for the pieces hand-over
 +                    graph->egSetGuidance(egGuidance,egSet.zero,egSet.flowfix!=0,egStaticNow,egAfterFreeze);egAfterFreeze=false;
 +                    // 4K in pieces (ExtGuidePieces.h PiecesHandover): trust 0 without this picture's own data (egGuidance, empty
@@ -12901,24 +13302,27 @@ index f3b6de6aa160f43bc735837dfdfbe8a4910ac4d9..f3a85476b47a0caf337ff023da673de1
 +                    graph->egSetPieces(egPieces);egPiecesHanded+=egPieces.on&&!egPieces.repeat?1u:0u;
 +                    // textmask: none when the engine kept this picture's data back (static or repeated), as the capture side did.
 +                    graph->egSetUiMask(egGuidance?egUiMask:std::shared_ptr<const extguide::UiMask>{});
-                     processed=!injectedReject&&graph->process(frame,pts,historyReset,out,pkt.sequence,&pkt.colorInfo,&pkt.hardwareSurface,comparisonMode_!=0,admitFg,previewFgMultiplier,(paused_||isImage)&&transaction,presentDuringProcess,pkt.doviEl,&pkt.doviP7,isCapture||fileGpuHeadroom);}
+                     processed=preblitOrderOk&&!injectedReject&&graph->process(frame,pts,historyReset,out,pkt.sequence,&pkt.colorInfo,&pkt.hardwareSurface,comparisonMode_!=0,admitFg,pairFgMultiplier,(paused_||isImage)&&transaction,checkpoint,pkt.doviEl,&pkt.doviP7,isCapture||fileGpuHeadroom);}
                      presenter->endReflex(currentReflexFrame);
-                     processSlotWaitMs=ring.cpuWaitMilliseconds()-processWaitMsBase;
-@@ -5677,6 +6052,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
-                             if((!isCapture&&!fileGpuHeadroom)||s.prepared==s.next+1||!item.lease)return false;
+                     if(!preblitOrderOk){status(L"GPU 送显队列等待失败，已停止。详见日志",true);break;}
+@@ -6054,6 +6429,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+                             if(sliceGuard.holdUntil(graph->vfgCudaRunStartHost100ns(),host100ns())>0){++slicePrepareSkips;return false;}
                              presenter->reflexFrame(watch->reflexFrame);
                              presenter->observeHdrCoverage(hdrCoverageObserved_.load());
 +                            if(catchGridOn_||catchBackOn_)presenter->outputIndex(catchOutputIndex_+1);
                              if(presenter->prepareAhead(ctx,ring,*graph,item.lease->slot,generated,item.lease->referencesValid,comparisonMode_,comparisonBase_,comparisonSplit_,item.identity,previewView(),item.pts100ns)){
                                  s.prepared=s.next+1;
                                  return true;
-@@ -5999,10 +6375,20 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -6455,6 +6831,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                              const auto begin=Clock::now();const auto before=presenter->submittedCount();
                              presenter->reflexFrame(watch->reflexFrame);
                              presenter->observeHdrCoverage(hdrCoverageObserved_.load());
 +                            if(catchGridOn_||catchBackOn_)presenter->outputIndex(catchOutputIndex_+1);
-                             if(!presenter->present(ctx,ring,*graph,item.lease->slot,generated,item.lease->referencesValid,comparisonMode_,comparisonBase_,comparisonSplit_,item.identity,previewView(),item.pts100ns,false,lockPacingOffset100ns))return {State::Failed};
-                             const auto presentEndHost=host100ns();
+                             diagnostics::PresentCallTrace::mark("Engine.preparePresenter");
+                             const auto displayView=previewView();
+                             diagnostics::PresentCallTrace::mark("Engine.previewView mutex");
+@@ -6465,6 +6842,15 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+                             if(!presentOk)return {State::Failed};
                              const double returnDeviation=deviationValid?nowMs()-itemPtsMs:0;
                              item.lease->consumerFence=presenter->consumerFenceValue(ring.lastSignaledValue());const bool didPresent=presenter->submittedCount()>before;s.blit=presenter->blitTiming(ctx.fence());
 +                            // The glitch catch: one record per output frame; the grid of this frame follows from the GPU.
@@ -12933,7 +13337,7 @@ index f3b6de6aa160f43bc735837dfdfbe8a4910ac4d9..f3a85476b47a0caf337ff023da673de1
                              const auto elapsed=elapsedMs(begin);s.presentMs+=elapsed;flow->cpu(diagnostics::CpuStage::Present,elapsed,host100ns());
                              // A soft history reset retains this metrics window. Older
                              // session/revision windows must not update its admission cost.
-@@ -6223,7 +6609,17 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -6690,7 +7076,17 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                      for(auto& item:out.batch.frames){
                          if(!item.lease)continue;
                          const auto begin=Clock::now();const auto before=presenter->submittedCount();
@@ -12951,7 +13355,7 @@ index f3b6de6aa160f43bc735837dfdfbe8a4910ac4d9..f3a85476b47a0caf337ff023da673de1
                          item.lease->consumerFence=presenter->consumerFenceValue(ring.lastSignaledValue());framePresentMs+=elapsedMs(begin);
                          frameFlow->cpu(diagnostics::CpuStage::Present,elapsedMs(begin),host100ns());
                          if(presenter->submittedCount()>before){
-@@ -6637,6 +7033,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -7106,6 +7502,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
      capturePreparation.cancel();
      audioPipe.stopThread();audio.shutdown();veyra::log::info("engine","teardown: audio stopped");
      ring.drainQueue();presenter->close();
@@ -13201,19 +13605,19 @@ index 0000000000000000000000000000000000000000..54872b5ccd615448e45e6cf1a2543cd4
 +}
 +} // namespace veyra::engine
 diff --git a/src/engine/VideoPresenter.cpp b/src/engine/VideoPresenter.cpp
-index 00930aa63ead07f361a18d3c10305e7b5c844cee..68261aa8e35dfdd5c738ec600b3c54918cbffd55 100644
+index c3a7466c55c1e5115e273a35d024d3b1925fad08..6c990e4b60fcbb130d8bfb1d987bdcc1dda1df97 100644
 --- a/src/engine/VideoPresenter.cpp
 +++ b/src/engine/VideoPresenter.cpp
-@@ -234,7 +234,7 @@ bool VideoPresenter::open(gfx::D3D12DeviceContext& ctx,HWND window,pipeline::Enh
+@@ -235,7 +235,7 @@ bool VideoPresenter::open(gfx::D3D12DeviceContext& ctx,HWND window,pipeline::Enh
      }
      if(!reuse&&!sink_.initialize(ctx.device(),queue,d,st,prepared?std::move(prepared->xess):nullptr))return false;
      if(reuse)veyra::log::info("present-reuse",std::format("retained native swapchain generation={} format={} fg={} output={}x{}; rebinding drained graph descriptors",generation_,unsigned(graph.outputFormat()),graph.fgEnabled(),graph.workWidth(),graph.workHeight()));
--    pass_={};frameStats_.resetPass();rtvs_.Reset();compositeTarget_.Reset();exclusionUiTarget_.Reset();exclusionHudlessTarget_.Reset();
-+    pass_={};frameStats_.resetPass();rtvs_.Reset();compositeTarget_.Reset();backCatchCopy_.Reset();backCatchFailed_=false;exclusionUiTarget_.Reset();exclusionHudlessTarget_.Reset();
+-    pass_={};frameStats_.resetPass();overlayCompositor_.reset();rtvs_.Reset();compositeTarget_.Reset();exclusionUiTarget_.Reset();exclusionHudlessTarget_.Reset();
++    pass_={};frameStats_.resetPass();overlayCompositor_.reset();rtvs_.Reset();compositeTarget_.Reset();backCatchCopy_.Reset();backCatchFailed_=false;exclusionUiTarget_.Reset();exclusionHudlessTarget_.Reset();
      exclusionUiEnabled_=graph.xessEnabled()&&graph.exclusionUi(0)!=nullptr;
      PreparedOpening direct;
      if(!prepared&&!createPresentationPasses(ctx,graph,direct,sink_.xess()!=nullptr))return false;
-@@ -269,6 +269,9 @@ bool VideoPresenter::open(gfx::D3D12DeviceContext& ctx,HWND window,pipeline::Enh
+@@ -270,6 +270,9 @@ bool VideoPresenter::open(gfx::D3D12DeviceContext& ctx,HWND window,pipeline::Enh
      inc_=ctx.device()->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);if(!refresh(ctx.device()))return false;
      veyra::log::info("present-copy",std::format("enabled={} format={} extent={}x{} (GPU-only final composition; no pixel readback)",copyBeforePresent_,unsigned(graph.outputFormat()),sink_.bufferWidth(),sink_.bufferHeight()));
      for(unsigned i=0;i<pipeline::kOutputPoolSlots;++i)pipeline::makeSrv(ctx.device(),i<2?graph.videoFrameResource(i):graph.generatedFrameResource(i-2),graph.outputFormat(),{pass_.heap->GetCPUDescriptorHandleForHeapStart().ptr+size_t(i)*pass_.increment});
@@ -13223,17 +13627,17 @@ index 00930aa63ead07f361a18d3c10305e7b5c844cee..68261aa8e35dfdd5c738ec600b3c5491
      for(unsigned i=0;i<4;++i){
          auto* ref=i<2?graph.sourceReference(i):graph.baseReference(i-2);
          boundComparisonRefs_[i]=ref;
-@@ -294,6 +297,7 @@ bool VideoPresenter::prepareGraphChange(){
- }
+@@ -296,6 +299,7 @@ bool VideoPresenter::prepareGraphChange(){
  bool VideoPresenter::refresh(ID3D12Device* device){
      prepared_.valid=false;
+     overlayCompositor_.reset();
 +    backCatchCopy_.Reset();backCatchFailed_=false;   // made again for the new back buffers (the queue is idle here)
      // ResizeBuffers keeps the swapchain object and may retain its metadata.
      // Request a resend without forgetting an active hint that must be cleared
      // if the user disables metadata immediately after a resize.
-@@ -386,7 +390,27 @@ bool VideoPresenter::preparedStillCurrent(){
-     if(!sink_.currentBackBuffer(&index)||index!=prepared_.backBuffer)return false;
-     return SUCCEEDED(presentationDevice_?presentationDevice_->GetDeviceRemovedReason():S_OK);
+@@ -427,8 +431,28 @@ bool VideoPresenter::preparedStillCurrent(){
+     diagnostics::PresentCallTrace::mark("Prepared.GetDeviceRemovedReason");
+     return SUCCEEDED(reason);
  }
 +// The glitch catch's copy of the back buffer: one texture of the back buffer's own size and format, made on first
 +// use (one allocation, the only cost outside the GPU) and let go where the back buffers are. false: none to be had.
@@ -13254,28 +13658,30 @@ index 00930aa63ead07f361a18d3c10305e7b5c844cee..68261aa8e35dfdd5c738ec600b3c5491
 +    backCatchCopy_->SetName(L"Glitch catch back buffer copy");
 +    return true;
 +}
- bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& sharedRing,pipeline::EnhanceGraph& graph,unsigned slot,bool generated,bool referencesValid,int comparison,bool baseReference,float split,pipeline::FrameIdentity identity,PreviewView view,int64_t sourcePts100ns,bool retainUnchanged,int64_t pacingOffset100ns) {
+ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& sharedRing,pipeline::EnhanceGraph& graph,unsigned slot,bool generated,bool referencesValid,int comparison,bool baseReference,float split,pipeline::FrameIdentity identity,PreviewView view,int64_t sourcePts100ns,bool retainUnchanged,std::optional<int64_t> displaySlotOffset100ns) {
+     diagnostics::PresentCallTrace::mark("VideoPresenter.present entry");
 +    if(backCatch_)note_={};
      if(prepared_.valid){
-         const bool same=!retainUnchanged&&!(capture_&&capture_->blocksPrepareAhead())&&prepared_.slot==slot&&prepared_.generated==generated&&prepared_.referencesValid==referencesValid&&
-             prepared_.comparison==comparison&&prepared_.baseReference==baseReference&&prepared_.split==split&&
-@@ -396,11 +420,14 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing&
+         const uint64_t curSubSerial=overlays_?overlays_->subtitles.serial():0;
+         const uint64_t curHudSerial=overlays_?overlays_->gameSubHud.serial():0;
+@@ -443,12 +467,15 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing&
              // P1: the blit is already on the GPU; only the flip is left.
              const auto p=prepared_;prepared_.valid=false;++preblitFlips_;
              reflexFrame_=0;   // the prepared frame keeps the id it was blitted with
 +            outputIndex_=0;   // and its captures already have its number
 +            if(backCatch_)note_=preparedNote_;
              const auto flipStart=std::chrono::steady_clock::now();
+             diagnostics::PresentCallTrace::mark("Prepared.dispatch flip");
              return finishPresent(ctx,presentationRing_,flipStart,presentationRing_.cpuWaitMilliseconds(),false,flipStart,flipStart,
-                                  p.reflexFrame,p.generated,p.identity,false,p.retained,p.backBuffer,true);
+                                  p.reflexFrame,p.generated,p.identity,false,p.retained,p.backBuffer,true,displaySlotOffset100ns.has_value(),p.observeContent);
          }
          prepared_.valid=false;++preblitDiscards_;
 +        if(backCatch_)note_.path=16;
      }
-     return presentImpl(ctx,sharedRing,graph,slot,generated,referencesValid,comparison,baseReference,split,identity,view,sourcePts100ns,retainUnchanged,false,pacingOffset100ns);
+     return presentImpl(ctx,sharedRing,graph,slot,generated,referencesValid,comparison,baseReference,split,identity,view,sourcePts100ns,retainUnchanged,false,displaySlotOffset100ns);
  }
-@@ -420,6 +447,8 @@ bool VideoPresenter::prepareAhead(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotR
- bool VideoPresenter::presentImpl(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& sharedRing,pipeline::EnhanceGraph& graph,unsigned slot,bool generated,bool referencesValid,int comparison,bool baseReference,float split,pipeline::FrameIdentity identity,PreviewView view,int64_t sourcePts100ns,bool retainUnchanged,bool prepareOnly,int64_t pacingOffset100ns) {
+@@ -473,6 +500,8 @@ bool VideoPresenter::presentImpl(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRi
+     diagnostics::PresentCallTrace::mark("VideoPresenter.inline entry");
      const PreviewView requestedView=view;
      const auto reflexFrame=reflexFrame_;reflexFrame_=0;
 +    const uint64_t outputNumber=outputIndex_;outputIndex_=0;
@@ -13283,7 +13689,7 @@ index 00930aa63ead07f361a18d3c10305e7b5c844cee..68261aa8e35dfdd5c738ec600b3c5491
      auto& ring=presentationQueue_?presentationRing_:sharedRing;
      auto* fence=presentationFence_?presentationFence_.Get():ctx.fence();
      if(!prepareOnly)xessFailed_=false;
-@@ -625,6 +654,7 @@ bool VideoPresenter::presentImpl(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRi
+@@ -736,6 +765,7 @@ bool VideoPresenter::presentImpl(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRi
          SUCCEEDED(ctx.device()->GetDeviceRemovedReason())&&
          !disablePausedReuse){
          applyHdrMetadata(graph,hdrMetadata,effective,identity);
@@ -13291,15 +13697,15 @@ index 00930aa63ead07f361a18d3c10305e7b5c844cee..68261aa8e35dfdd5c738ec600b3c5491
          return true;
      }
      if(!prepareOnly)retainedFrame_.reset(); // A failed present never seeds an idle cache.
-@@ -888,6 +918,7 @@ bool VideoPresenter::presentImpl(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRi
+@@ -1070,6 +1100,7 @@ bool VideoPresenter::presentImpl(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRi
          const uint32_t preferredHeight=graph.usesPreviewDisplayResolution()?graph.workHeight():graph.sourceHeight();
          PresentCapture::Frame captureFrame{source,graph.outputFormat(),graph.workWidth(),graph.workHeight(),hdrMode,graph.outputDitherStep(),generated,preferredWidth,preferredHeight,graph.highQualityPresentation()};
-         captureFrame.pacingOffset100ns=pacingOffset100ns;
+         captureFrame.pacingOffset100ns=displaySlotOffset100ns.value_or(0);
 +        captureFrame.outputIndex=outputNumber;
-         captureRecorded=capture_->record(list,captureFrame);
-     }
-     // Interpolation region for the XeSS present-sink FG backend.
-@@ -1059,8 +1090,54 @@ bool VideoPresenter::presentImpl(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRi
+         if(capture_)captureRecorded=capture_->record(list,captureFrame);
+         if(contentTap){
+             // A new blit replaces any prepared frame that did not flip.
+@@ -1248,6 +1279,47 @@ bool VideoPresenter::presentImpl(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRi
          previousXessView_=view;previousXessWidth_=rc.right;previousXessHeight_=rc.bottom;
      }
  
@@ -13345,7 +13751,12 @@ index 00930aa63ead07f361a18d3c10305e7b5c844cee..68261aa8e35dfdd5c738ec600b3c5491
 +        }
 +    }
      gpuTimer_.mark(list,diagnostics::GpuStage::Blit,true);gpuTimer_.resolve(list);
-     if(!ring.submitAndSignal(commandSlot))return false;gpuTimer_.submitted(ring.lastSignaledValue());
+     if(identity.sourceFrameId)ring.traceNextSubmission(commandSlot,identity,"PresentBlit",generated?"generated":"real");
+     diagnostics::PresentCallTrace::mark("Inline.record blit commands");
+@@ -1256,6 +1328,11 @@ bool VideoPresenter::presentImpl(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRi
+     if(!blitSubmitted)return false;
+     overlayPendingCommit=false;overlayCompositor_.commitUploads();
+     gpuTimer_.submitted(ring.lastSignaledValue());
 +    if(backRecorded){backRecorded=false;backCatch_->submitted(fence,ring.lastSignaledValue());}
 +    if(backCatch_){
 +        const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-presentStart).count()*100.0;
@@ -13354,16 +13765,16 @@ index 00930aa63ead07f361a18d3c10305e7b5c844cee..68261aa8e35dfdd5c738ec600b3c5491
      reflex_.blitEnd(reflexFrame);
      const bool observePresent=captureRecorded;
      if(captureRecorded){captureRecorded=false;capture_->submitted(fence,ring.lastSignaledValue());}
-@@ -1075,6 +1152,7 @@ bool VideoPresenter::presentImpl(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRi
+@@ -1273,6 +1350,7 @@ bool VideoPresenter::presentImpl(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRi
              unsigned(rc.right),unsigned(rc.bottom),sink_.width(),sink_.height(),backBufferIndex,generation_,reflexFrame,
-             MonitorFromWindow(window_,MONITOR_DEFAULTTONEAREST),retained};
+             MonitorFromWindow(window_,MONITOR_DEFAULTTONEAREST),retained,ring.lastSignaledValue(),observeContent};
          ++preblitPrepared_;
 +        if(backCatch_)preparedNote_=note_;
          return true;
      }
-     return finishPresent(ctx,ring,presentStart,slotWaitStart,resized,resizeEnd,beginEnd,reflexFrame,generated,identity,observePresent,retained,backBufferIndex,false);
-@@ -1092,6 +1170,11 @@ bool VideoPresenter::finishPresent(gfx::D3D12DeviceContext& ctx,gfx::CommandSlot
-     if(observePresent)capture_->presented(presented?lastPresentCallHost100ns_:0);
+     return finishPresent(ctx,ring,presentStart,slotWaitStart,resized,resizeEnd,beginEnd,reflexFrame,generated,identity,observePresent,retained,backBufferIndex,false,displaySlotOffset100ns.has_value(),observeContent);
+@@ -1293,6 +1371,11 @@ bool VideoPresenter::finishPresent(gfx::D3D12DeviceContext& ctx,gfx::CommandSlot
+     if(observeContent)contentReadback_->presented(presented?lastPresentCallHost100ns_:0);
      reflex_.presentEnd(reflexFrame,generated);
      const auto presentEnd=std::chrono::steady_clock::now();
 +    if(backCatch_){
@@ -13374,10 +13785,10 @@ index 00930aa63ead07f361a18d3c10305e7b5c844cee..68261aa8e35dfdd5c738ec600b3c5491
      const auto ms=[](auto d){return std::chrono::duration<double,std::milli>(d).count();};
      const bool slow=ms(presentEnd-presentStart)>=80.0;
      if(slow||presentEnd>=nextCostLog_){
-@@ -1192,7 +1275,7 @@ void VideoPresenter::close(){
-     xessInputId_=0;xessWork_={};xessWorkPosition_=0;
-     reflex_.close();reflexFrame_=reflexInputFrame_=0;
-     if(presentationRing_.initialized())presentationRing_.drainQueue();
+@@ -1483,7 +1566,7 @@ void VideoPresenter::close(){
+     // Drain the presenting queue (including shared-queue XeSS work) and release
+     // the swapchain BEFORE releasing any D3D12 resources referenced by command lists (#169).
+     sink_.shutdown();
 -    hasPresented_=false;gpuTimer_.close();compositeTarget_.Reset();exclusionUiTarget_.Reset();exclusionHudlessTarget_.Reset();exclusionUiEnabled_=false;copyBeforePresent_=copyEligible_=false;rtvs_.Reset();
 +    hasPresented_=false;gpuTimer_.close();compositeTarget_.Reset();backCatchCopy_.Reset();backCatchFailed_=false;exclusionUiTarget_.Reset();exclusionHudlessTarget_.Reset();exclusionUiEnabled_=false;copyBeforePresent_=copyEligible_=false;rtvs_.Reset();
      // The expansion table is an UPLOAD heap resource with a live mapping; unmap
@@ -13458,10 +13869,10 @@ index c74cdf2e38cc635cf303c8cb4a948fd7c2690161..67c9a48e10197e0ca2841d227de9bfea
      if (desc.reset) {
          ++resetCount_;
 diff --git a/src/pipeline/EnhanceGraph.cpp b/src/pipeline/EnhanceGraph.cpp
-index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b83ed809b9 100644
+index 2bd0379365f0fc49b760eac90b11cedd0524f01f..203feed8efbf52f8c497631ecdd7569c44919e7c 100644
 --- a/src/pipeline/EnhanceGraph.cpp
 +++ b/src/pipeline/EnhanceGraph.cpp
-@@ -793,6 +793,12 @@ bool EnhanceGraph::dispatchSlotPasses(ID3D12GraphicsCommandList* list,const std:
+@@ -796,6 +796,12 @@ bool EnhanceGraph::dispatchSlotPasses(ID3D12GraphicsCommandList* list,const std:
      return true;
  }
  
@@ -13474,7 +13885,7 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
  bool EnhanceGraph::supersededAt(const char* stage)
  {
      if(!supersededCheck_||!supersededCheck_())return false;
-@@ -847,8 +853,20 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc, const std::atomic<bo
+@@ -850,8 +856,20 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc, const std::atomic<bo
      }
      if(desc.fgMotionProbe){
          const auto d=desc.fgMotionProbe->GetDesc();ComPtr<ID3D12Device> device;
@@ -13496,7 +13907,7 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
      if(desc.srMotionProbe){
          const auto d=desc.srMotionProbe->GetDesc();ComPtr<ID3D12Device> device;
          if(!desc.enableSr||desc.noFeatures||desc.noNgx||d.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D||d.Width!=desc.workWidth||d.Height!=desc.workHeight||d.Format!=DXGI_FORMAT_R16G16_FLOAT||d.DepthOrArraySize!=1||d.MipLevels!=1||d.SampleDesc.Count!=1||(d.Flags&D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE)||FAILED(desc.srMotionProbe->GetDevice(IID_PPV_ARGS(&device)))||device.Get()!=context_.device()){
-@@ -981,6 +999,19 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc, const std::atomic<bo
+@@ -984,6 +1002,19 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc, const std::atomic<bo
          desc.frameGenerationBackend != engine::FrameGenerationBackend::XeSS &&
          (!desc.noNgx || engine::fsrFrameGeneration(desc.frameGenerationBackend)||desc.frameGenerationBackend==engine::FrameGenerationBackend::Vfg||desc.frameGenerationBackend==engine::FrameGenerationBackend::Anr||
           desc.frameGenerationBackend==engine::FrameGenerationBackend::AmdFrc||desc.frameGenerationBackend==engine::FrameGenerationBackend::Rife||desc.frameGenerationBackend==engine::FrameGenerationBackend::AmdVfg);
@@ -13516,38 +13927,42 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
      nvofStandalone_ = desc.enableNvofStandalone && !desc.noFeatures;
      wchar_t refine[4]{};
      const bool refineDisabled=GetEnvironmentVariableW(L"VEYRA_TEST_FLOW_REFINE",refine,4)&&refine[0]==L'0';
-@@ -1182,8 +1213,21 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc, const std::atomic<bo
-     if(desc_.subtitleHold&&(fgEnabled_||presentSinkFg()||desc_.hudAllEffects)){
+@@ -1188,7 +1219,26 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc, const std::atomic<bo
          auto pass=std::make_unique<SubtitleHold>();
-         ID3D12Resource* shared[2]={hudProtect_?hudProtect_->input(0):nullptr,hudProtect_?hudProtect_->input(1):nullptr};
--        if(pass->initialize(context_.device(),workW_,workH_,outputFormat(),hdr10Output()?2u:desc_.hdrOutput?1u:0u,hudProtect_?shared:nullptr))
--            subtitleHold_=std::move(pass);
-+        if(pass->initialize(context_.device(),workW_,workH_,outputFormat(),hdr10Output()?2u:desc_.hdrOutput?1u:0u,hudProtect_?shared:nullptr)){
-+            // ext-guide: screen text found with the game's motion as the pass's external mask. The mask covers the pass's
-+            // zone in SOURCE pixels (the finder's box, egUiMaskBox); the shader scales it to the zone.
-+            if(desc_.subtitleExternalMask){
-+                const auto zone=pass->zone();
-+                const uint32_t box[4]={uint32_t(uint64_t(zone.x)*srcW_/workW_),uint32_t(uint64_t(zone.y)*srcH_/workH_),
-+                                       uint32_t(uint64_t(zone.w)*srcW_/workW_),uint32_t(uint64_t(zone.h)*srcH_/workH_)};
-+                if(egUiMaskUpload_.ensure(context_.device(),box[2],box[3])){
-+                    std::copy(box,box+4,egUiMaskBox_);
-+                    pass->setExternalMask(egUiMaskUpload_.texture(),box[2],box[3],bandMaskMode());
-+                }else veyra::log::warn("subtitle-hold",std::format("no texture for the external mask ({}x{}); the pass finds its own bars only",box[2],box[3]));
+         ID3D12Resource* shared[2]={hudLock_&&hudLock_->input(0)?hudLock_->input(0):(hudProtect_?hudProtect_->input(0):nullptr),
+                                    hudLock_&&hudLock_->input(1)?hudLock_->input(1):(hudProtect_?hudProtect_->input(1):nullptr)};
+-        if(pass->initialize(context_.device(),workW_,workH_,outputFormat(),hdr10Output()?2u:desc_.hdrOutput?1u:0u,shared[0]?shared:nullptr))
++        // ext-guide: with the text mask on, the band pass is the one kept from Veyra v2.2.4 (ExtGuideBandHold.h: the rule and
++        // the zone the picture with game motion data was approved with), filling the same copy as Veyra's own would.
++        if(egTextMask_){
++            auto kept=std::make_unique<ExtGuideBandHold>();
++            if(kept->initialize(context_.device(),workW_,workH_,outputFormat(),hdr10Output()?2u:desc_.hdrOutput?1u:0u,shared[0]?shared:nullptr)){
++                // ext-guide: screen text found with the game's motion as the pass's external mask. The mask covers the pass's
++                // zone in SOURCE pixels (the finder's box, egUiMaskBox); the shader scales it to the zone.
++                if(desc_.subtitleExternalMask){
++                    const auto zone=kept->zone();
++                    const uint32_t box[4]={uint32_t(uint64_t(zone.x)*srcW_/workW_),uint32_t(uint64_t(zone.y)*srcH_/workH_),
++                                           uint32_t(uint64_t(zone.w)*srcW_/workW_),uint32_t(uint64_t(zone.h)*srcH_/workH_)};
++                    if(egUiMaskUpload_.ensure(context_.device(),box[2],box[3])){
++                        std::copy(box,box+4,egUiMaskBox_);
++                        kept->setExternalMask(egUiMaskUpload_.texture(),box[2],box[3],bandMaskMode());
++                    }else veyra::log::warn("subtitle-hold",std::format("no texture for the external mask ({}x{}); the pass finds its own bars only",box[2],box[3]));
++                }
++                // On only for the text mask, the pass without one would act on its own: then it is not kept.
++                if(!subtitleHoldForced_||egUiMaskUpload_.texture())subtitleHold_=std::move(kept);
 +            }
-+            // On only for the text mask, the pass without one would act on its own: then it is not kept.
-+            if(!subtitleHoldForced_||egUiMaskUpload_.texture())subtitleHold_=std::move(pass);
-+        }
++        }else if(pass->initialize(context_.device(),workW_,workH_,outputFormat(),hdr10Output()?2u:desc_.hdrOutput?1u:0u,shared[0]?shared:nullptr))
+             subtitleHold_=std::move(pass);
      }
      if(desc_.ngxCoreOnly){
-         // R5 (deep-perf 2026-11-30): the NGX core alone, for the device session's cache; the
-@@ -1194,6 +1238,66 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc, const std::atomic<bo
+@@ -1200,6 +1250,66 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc, const std::atomic<bo
          veyra::log::info("graph","NGX core initialized alone (prewarm); no resources or features");
          return true;
      }
 +    // ext-guide: the screen text pass over the rest of the picture (subtitleExternalMask 3): the finder's mask alone, never
 +    // inside the band pass's zone, filling the band pass's copy of the picture after it. Without the band pass, none.
 +    if(desc_.subtitleExternalMask==3&&subtitleHold_){
-+        auto pass=std::make_unique<SubtitleHold>();
++        auto pass=std::make_unique<ExtGuideBandHold>();
 +        ID3D12Resource* shared[2]={subtitleHold_->input(0),subtitleHold_->input(1)};
 +        if(pass->initializeMaskOnly(context_.device(),workW_,workH_,outputFormat(),hdr10Output()?2u:desc_.hdrOutput?1u:0u,shared,subtitleHold_->zone())&&
 +           egTextUpload_.ensure(context_.device(),srcW_,srcH_)){
@@ -13607,7 +14022,7 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
      if (!createResources()) return false;
      if (!initZeroAndDepthTextures()) return false;
      if (supersededAt("before-optical-flow")) return false;
-@@ -1231,6 +1335,31 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc, const std::atomic<bo
+@@ -1236,6 +1346,31 @@ bool EnhanceGraph::initialize(const EnhanceGraphDesc& desc, const std::atomic<bo
          if(firstTemporal&&!createSignedHdrRestore(firstSrHdrRestore_,desc_.firstSrWidth,desc_.firstSrHeight))return false;
      }
      if (!createComputePasses()) return false;
@@ -13639,7 +14054,7 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
  
      initialized_ = true;
      failedBackend_=engine::FailedBackend::None;
-@@ -2255,6 +2384,7 @@ ID3D12Resource* EnhanceGraph::hudProtectionCounters(unsigned slot) const {
+@@ -2262,6 +2397,7 @@ ID3D12Resource* EnhanceGraph::hudProtectionCounters(unsigned slot) const {
  void EnhanceGraph::composeHudProtect(ID3D12GraphicsCommandList* list,unsigned slot,unsigned parity,
                                       unsigned subframe,unsigned multiplier) {
      if(subtitleHold_)subtitleHold_->compose(list,tracker_,slot,parity,float(subframe)/multiplier);
@@ -13647,15 +14062,15 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
      if(!hudProtect_)return;
      const auto stage=GpuStage(unsigned(GpuStage::HudCompose1)+subframe-1);
      gpuTimer_.mark(list,stage);
-@@ -2889,6 +3019,7 @@ bool EnhanceGraph::initNgxFeatures(const std::atomic<bool>* rdna3StartupCancel)
+@@ -2947,6 +3083,7 @@ bool EnhanceGraph::initNgxFeatures(const std::atomic<bool>* rdna3StartupCancel)
          fd.renderWidth = workW_; fd.renderHeight = workH_;
          fd.backbufferFormat = outputFormat();
-         fd.lite = dlssgLiteState_==1;
+         fd.lite = dlssgLiteState_==ngx::kDlssgLiteActive;
 +        fd.uiInput = desc_.fgUiProbe!=nullptr; fd.hudless = desc_.fgHudlessProbe!=nullptr;
          ID3D12GraphicsCommandList* list = ring_->acquire(0, st);
          if (list == nullptr) { failedBackend_=engine::FailedBackend::Infrastructure; return false; }
          failedBackend_=engine::FailedBackend::Fg;
-@@ -2919,6 +3050,7 @@ bool EnhanceGraph::initNgxFeatures(const std::atomic<bool>* rdna3StartupCancel)
+@@ -2977,6 +3114,7 @@ bool EnhanceGraph::initNgxFeatures(const std::atomic<bool>* rdna3StartupCancel)
          fe.backbuffer = videoFrame_[0].Get();
          fe.depth = depthTex_.Get();
          fe.mvecs = nrZeroMotion_.Get();
@@ -13663,15 +14078,15 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
          fe.outputInterpolated = genFrame_[0].Get();
          fe.reset = true;fe.hdr=hdr10Output();
          fe.multiFrameCount=desc_.enableFg?desc_.fgMultiplier-1:1;fe.multiFrameIndex=1;
-@@ -3408,6 +3540,7 @@ bool EnhanceGraph::createViews()
+@@ -3478,6 +3616,7 @@ bool EnhanceGraph::createViews()
          ID3D12Resource* const detection[2]={hudDetectionSource_[0]?hudDetectionSource_[0].Get():real[0],
                                               hudDetectionSource_[1]?hudDetectionSource_[1].Get():real[1]};
          if(subtitleHold_)subtitleHold_->createViews(context_.device(),stager_,real,generated.data(),fgEnabled_&&!presentSinkFg()?unsigned(generated.size()):0u,detection);
 +        if(screenText_)screenText_->createViews(context_.device(),stager_,real,generated.data(),fgEnabled_&&!presentSinkFg()?unsigned(generated.size()):0u,detection);
-         if(hudLock_)hudLock_->createViews(context_.device(),stager_,desc_.hudAllEffects?detection:real,generated.data(),fgEnabled_&&!presentSinkFg()?unsigned(generated.size()):0u);
+         if(hudLock_)hudLock_->createViews(context_.device(),stager_,real,generated.data(),fgEnabled_&&!presentSinkFg()?unsigned(generated.size()):0u,desc_.hudAllEffects?detection:real);
          if(hudProtect_)hudProtect_->createViews(context_.device(),stager_,real,generated.data(),
-             effectiveFgUsesFlow()?(amdPlaneMotionActive()?amdPyr_->motion():flowRefine_?fgBaseFlow_.Get():baseFlow_.Get()):nullptr,
-@@ -4086,6 +4219,17 @@ bool EnhanceGraph::uploadElCurve(ID3D12GraphicsCommandList* list, uint32_t parit
+             effectiveFgUsesFlow()?(amdPlaneMotionActive()?amdPyr_->motion():flowRefine_?fgBaseFlow_.Get():hasBaseFlow_?baseFlow_.Get():nullptr):nullptr,
+@@ -4152,6 +4291,17 @@ bool EnhanceGraph::uploadElCurve(ID3D12GraphicsCommandList* list, uint32_t parit
      return true;
  }
  
@@ -13689,7 +14104,7 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
  void EnhanceGraph::composeExclusion(ID3D12GraphicsCommandList* list,unsigned output,unsigned rawParity,
                                      bool ui,bool historyValid,bool newerHud) {
      if(!desc_.writesProtectedOutput()&&!ui)return;
-@@ -4629,6 +4773,40 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -4717,6 +4867,40 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
          tracker_.transition(list, lumaTex_.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
          tracker_.transition(list, chromaTex_.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
      }
@@ -13730,7 +14145,7 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
      if (desc_.stageMark) desc_.stageMark("upload");
      cpuTrace.mark("upload");
      if(previewCheckpoint&&!reset)previewCheckpoint();
-@@ -5002,6 +5180,8 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -5090,6 +5274,8 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
          if(desc_.dualSr&&!firstVideoSr())return false;
          reduceFirstSr();
          if(!finalVideoSr())return false;
@@ -13739,10 +14154,10 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
          gpuTimer_.mark(list,GpuStage::Sr,true);
          return true;
      };
-@@ -6114,7 +6294,43 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
-         if(!reset&&prevValid_&&useFgFlow)
+@@ -6204,7 +6390,43 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
              fgMotion=hudProtect_->fixMotion(list,tracker_,gpuTimer_,parity,fgMotion);
      }
+     if(hudLock_&&!hudLock_->update(list,tracker_,parity,reset||!prevValid_))veyra::log::warn("hud-lock","update skipped");
 -    if(subtitleHold_)subtitleHold_->update(list,tracker_,parity,reset||!prevValid_);
 +    egUiZeroPending_=false;   // set below for a picture handed a whole-picture mask (uizero)
 +    if(subtitleHold_){
@@ -13784,7 +14199,7 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
      if(borderGuard_ && borderGuard_->usesOwnFastFlow()){
          gpuTimer_.mark(list,GpuStage::Flow);
          borderGuard_->recordFastFlow(list,tracker_,parity,reset||!prevValid_);
-@@ -6151,7 +6367,27 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6241,7 +6463,27 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
      const bool fgBackendAvailable=fgEnabled_&&fgCreated();
      const unsigned fgMultiplier=previewMultiplier&&fgBackendAvailable?std::clamp(previewMultiplier,2u,desc_.fgMultiplier):desc_.fgMultiplier;
      out.fgCandidates=fgBackendAvailable?fgMultiplier-1:0;
@@ -13813,64 +14228,64 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
      const bool historyValid=!resetFg;
      // VEYRA_TEST_VFG_SKIP_RESETS_HISTORY=1 restores the pre-2026-10-10 rule
      // (a VFG pair skipped for budget resets history) for same-EXE A/B runs.
-@@ -6253,7 +6489,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6343,7 +6585,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
      // queue wait + finish now head that list. VEYRA_TEST_BORDER_NVOF_IN_RUN=1 keeps
      // the old placement.
      static const bool borderNvofInRun=GetEnvironmentVariableW(L"VEYRA_TEST_BORDER_NVOF_IN_RUN",nullptr,0)!=0;
--    const bool otherPostOverlap=hudLock_||fgAntiFlicker_||desc_.writesProtectedOutput()||exclusionUi_[parity]!=nullptr;
-+    const bool otherPostOverlap=hudLock_||fgAntiFlicker_||desc_.writesProtectedOutput()||exclusionUi_[parity]!=nullptr||egHudStage_.made();
+-    const bool otherPostOverlap=fgAntiFlicker_||desc_.writesProtectedOutput()||exclusionUi_[parity]!=nullptr;
++    const bool otherPostOverlap=fgAntiFlicker_||desc_.writesProtectedOutput()||exclusionUi_[parity]!=nullptr||egHudStage_.made();
      const bool borderFlowAfterRun=deferVfgBorderFlow&&!borderNvofInRun&&pendingBorderGuardNvof&&!otherPostOverlap&&runFg&&vfgBackend_&&fgCalls>=1;
      const bool amdVfgBorderFlowAfterRun=deferVfgBorderFlow&&!borderNvofInRun&&pendingBorderGuardNvof&&runFg&&amdVfgBackend_&&amdVfgBackend_->hasPair()&&!resetFg&&fgCalls>=1;
      const bool vfgPostOverlap=(pendingBorderGuardNvof&&!borderFlowAfterRun)||otherPostOverlap;
-@@ -6274,6 +6510,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6363,6 +6605,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+             if(pendingBorderGuardNvof){finishBorderGuardNvof(list);pendingBorderGuardNvof=false;}
              if(fgAntiFlicker_)fgAntiFlicker_->recordReal(list,tracker_,parity,!prevValid_||reset);
-             if(hudLock_&&!hudLock_->update(list,tracker_,parity,!prevValid_))veyra::log::warn("hud-lock","update skipped");
              composeExclusion(list,parity,parity,exclusionUi_[parity]!=nullptr,!reset&&prevValid_);
 +            composeHudLayer(list,parity);
              if(!submitGraph(slot))return false;
          }
          out.videoFenceValue=ring_->lastSignaledValue();
-@@ -6293,6 +6530,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6380,6 +6623,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+         }
          if(fgAntiFlicker_)fgAntiFlicker_->recordReal(list,tracker_,parity,!prevValid_||reset);
-         if(hudLock_&&!hudLock_->update(list,tracker_,parity,!prevValid_))veyra::log::warn("hud-lock","update skipped");
          composeExclusion(list,parity,parity,exclusionUi_[parity]!=nullptr,!reset&&prevValid_);
 +        composeHudLayer(list,parity);
          if(!fgClosesTiming)gpuTimer_.resolve(list);
          if (!submitGraph(slot)) return false;
          if(hudProtect_)hudProtect_->submitted(ring_->lastSignaledValue());
-@@ -6321,6 +6559,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
-             composeHudLock(flist,generatedSlot,resetFg?parity:1-parity,useNewerHud);
+@@ -6408,6 +6652,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+             composeHudLock(flist,generatedSlot,resetFg?parity:1-parity,useNewerHud,float(sub)/float(outputMultiplier));
              if(!resetFg)composeHudProtect(flist,generatedSlot,parity,sub,outputMultiplier);
              composeExclusion(flist,generatedSlot+2,resetFg?parity:1-parity,false,true,useNewerHud);
 +            if(!resetFg)composeHudLayer(flist,generatedSlot+2,sub,outputMultiplier);
              tracker_.transition(flist,genFrame_[generatedSlot].Get(),D3D12_RESOURCE_STATE_COMMON);
              gpuTimer_.mark(flist,GpuStage::Fg1,true);gpuTimer_.mark(flist,GpuStage::FgBatch,true);gpuTimer_.resolve(flist);
              if(!submitGraph(slot))return false;
-@@ -6354,6 +6593,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
-             composeHudLock(flist,generatedSlot,1-parity,useNewerHud);
+@@ -6441,6 +6686,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+             composeHudLock(flist,generatedSlot,1-parity,useNewerHud,float(sub)/float(outputMultiplier));
              if(!resetFg)composeHudProtect(flist,generatedSlot,parity,sub,outputMultiplier);
              composeExclusion(flist,generatedSlot+2,1-parity,false,true,useNewerHud);
 +            if(!resetFg)composeHudLayer(flist,generatedSlot+2,sub,outputMultiplier);
              tracker_.transition(flist,genFrame_[generatedSlot].Get(),D3D12_RESOURCE_STATE_COMMON);
              const bool last=sub==fgCalls;
              if(sub==1)gpuTimer_.mark(flist,GpuStage::Fg1,true);
-@@ -6398,6 +6638,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
-             composeHudLock(flist,generatedSlot,1-parity,useNewerHud);
+@@ -6485,6 +6731,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+             composeHudLock(flist,generatedSlot,1-parity,useNewerHud,float(sub)/float(outputMultiplier));
              composeHudProtect(flist,generatedSlot,parity,sub,outputMultiplier);
              composeExclusion(flist,generatedSlot+2,1-parity,false,true,useNewerHud);
 +            if(!resetFg)composeHudLayer(flist,generatedSlot+2,sub,outputMultiplier);
              tracker_.transition(flist,genFrame_[generatedSlot].Get(),D3D12_RESOURCE_STATE_COMMON);
              const auto timingStage=GpuStage(unsigned(GpuStage::Fg1)+sub-1);gpuTimer_.mark(flist,timingStage,true);
              if(sub<fgCalls)gpuTimer_.mark(flist,GpuStage(unsigned(GpuStage::Fg1)+sub));
-@@ -6445,6 +6686,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
-             composeHudLock(flist,generatedSlot,resetFg?parity:1-parity,useNewerHud);
+@@ -6532,6 +6779,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+             composeHudLock(flist,generatedSlot,resetFg?parity:1-parity,useNewerHud,float(sub)/float(outputMultiplier));
              if(!resetFg)composeHudProtect(flist,generatedSlot,parity,sub,outputMultiplier);
              composeExclusion(flist,generatedSlot+2,resetFg?parity:1-parity,false,true,useNewerHud);
 +            if(!resetFg)composeHudLayer(flist,generatedSlot+2,sub,outputMultiplier);
              tracker_.transition(flist,genFrame_[generatedSlot].Get(),D3D12_RESOURCE_STATE_COMMON);
              const auto timingStage=GpuStage(unsigned(GpuStage::Fg1)+sub-1);gpuTimer_.mark(flist,timingStage,true);
              if(sub<fgCalls)gpuTimer_.mark(flist,GpuStage(unsigned(GpuStage::Fg1)+sub));
-@@ -6492,7 +6734,8 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6579,7 +6827,8 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
              tracker_.flushBarriers(flist);
          }
          ngx::DlssFgBackend::EvalDesc fe{};
@@ -13880,7 +14295,7 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
          fe.outputInterpolated=genFrame_[generatedSlot].Get(); fe.reset=resetFg;
          fe.outputDisableInterpolation=fgDisable_[parity].Get();
          fe.multiFrameCount=fgCalls;fe.multiFrameIndex=sub;
-@@ -6502,6 +6745,38 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6589,6 +6838,38 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
          // image truth; keep this conversion at the consumer, not in shared flow.
          fe.mvecScaleX=(haveFlow||desc_.fgMotionProbe)&&desc_.frameGenerationBackend!=engine::FrameGenerationBackend::Anr?-1.0f/static_cast<float>(workW_):1.0f;
          fe.mvecScaleY=(haveFlow||desc_.fgMotionProbe)&&desc_.frameGenerationBackend!=engine::FrameGenerationBackend::Anr?-1.0f/static_cast<float>(workH_):1.0f;
@@ -13919,15 +14334,15 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
          if(sub==1)gpuTimer_.mark(flist,GpuStage::FgBatch);
          const auto timingStage=static_cast<GpuStage>(unsigned(GpuStage::Fg1)+sub-1);gpuTimer_.mark(flist,timingStage);
          cpuTrace.mark("fgPrepare");
-@@ -6546,6 +6821,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
-         composeHudLock(flist,generatedSlot,resetFg?parity:1-parity,useNewerHud);
+@@ -6633,6 +6914,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+         composeHudLock(flist,generatedSlot,resetFg?parity:1-parity,useNewerHud,float(sub)/float(outputMultiplier));
          if(!resetFg)composeHudProtect(flist,generatedSlot,parity,sub,outputMultiplier);
          composeExclusion(flist,generatedSlot+2,resetFg?parity:1-parity,false,true,useNewerHud);
 +        if(!resetFg)composeHudLayer(flist,generatedSlot+2,sub,outputMultiplier);
          tracker_.queueTransition(flist,genFrame_[generatedSlot].Get(),D3D12_RESOURCE_STATE_COMMON);
          if(sub==fgCalls){
              tracker_.queueTransition(flist,fgFrame,D3D12_RESOURCE_STATE_COMMON);
-@@ -6608,7 +6884,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6695,7 +6977,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
          subtitleHold_;
      const uint64_t realReadyFence=(runFg&&fgCreated()&&(!preCopiedFgBackend||realOverlayTouchesVideo))
          ?uploadFences_[parity]:out.videoFenceValue;
@@ -13936,7 +14351,7 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
      if(veyra::log::verboseFrameLogs())veyra::log::info("frame-batch",std::format("batch={} epoch={} revision={} source={} a={} b={} count={} realSlot={} realFence={} genSlot={} genFence={}",out.batch.batchId,epoch_,out.batch.identity.settingsRevision,out.batch.identity.sourceFrameId,out.batch.a100ns,out.batch.b100ns,out.batch.count,parity,out.videoFenceValue,out.genSlot,out.genFenceValue));
      if(pausedEligible&&lastAppliedSettings_){
          pausedNrCacheValid_=true;pausedNrFrame_=frame;pausedNrSourceId_=sourceFrameId;pausedNrPts_=ptsMs;
-@@ -6785,7 +7061,8 @@ bool EnhanceGraph::applySettings(const engine::EnhancementSettings& s,const Enha
+@@ -6874,7 +7156,8 @@ bool EnhanceGraph::applySettings(const engine::EnhancementSettings& s,const Enha
      // Output stabiliser: its pass is allocated at build time, so on/off rebuilds; strength and
      // tolerance are uniforms. Neither used to reach a running graph (field report
      // 2026-10-01: switching it on mid-play did nothing until something else rebuilt).
@@ -13946,7 +14361,7 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
      if(desc_.hudAllEffects&&(s.hudLock!=desc_.hudLock||s.dynamicHud!=desc_.dynamicHud))return false;
      if((desc_.hudAllEffects||fgEnabled_||presentSinkFg())&&engine::hudProtectRegions(s.hudProtect,s.exclusion)!=
          engine::hudProtectRegions(desc_.hudProtect,desc_.exclusion))return false;
-@@ -6995,6 +7272,7 @@ uint64_t EnhanceGraph::nvofNextOutValue() const
+@@ -7087,6 +7370,7 @@ uint64_t EnhanceGraph::nvofNextOutValue() const
  
  ID3D12Resource* EnhanceGraph::videoFrameResource(uint32_t slot) const
  {
@@ -13954,7 +14369,7 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
      return slot<2?(exclusionVideo_[slot]?exclusionVideo_[slot].Get():videoFrame_[slot].Get()):nullptr;
  }
  
-@@ -7303,7 +7581,14 @@ void EnhanceGraph::shutdown()
+@@ -7441,7 +7725,14 @@ void EnhanceGraph::shutdown()
      neuralTex_.Reset();
      proxyTex_.Reset();
      exclusionPass_={};exclusionScratch_.Reset();
@@ -13970,6 +14385,314 @@ index 90884b78f46add043b4c8b73bade5a951a9c7ba6..c37cec3e9bcb7d369b56a6f90ad9f8b8
      hudProtect_.reset();
      hudLock_.reset();
      for(auto& r:exclusionVideo_)r.Reset();
+diff --git a/src/pipeline/ExtGuideBandHold.cpp b/src/pipeline/ExtGuideBandHold.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..364a677a7307371713ceb8c22251cf0fa8e7a287
+--- /dev/null
++++ b/src/pipeline/ExtGuideBandHold.cpp
+@@ -0,0 +1,302 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (C) 2026 DosukaSOL and the PushFPS contributors. Part of PushFPS, a modified version of Veyra.
++// ext-guide: Veyra v2.2.4's SubtitleHold.cpp with the external mask of ext-guide, kept under its own name
++// (ExtGuideBandHold.h says why). Only the names differ from that file.
++#include "veyra/pipeline/ExtGuideBandHold.h"
++#include <bit>
++#include <cstring>
++#include <format>
++
++namespace veyra::pipeline {
++namespace {
++constexpr DXGI_FORMAT kCountFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;   // four counts, or four memories, a pixel
++constexpr DXGI_FORMAT kFlagFormat = DXGI_FORMAT_R16_FLOAT;             // 0 or 1
++// The track shader (ExtGuideBandHold.hlsl) has five steps a real frame; each has its own set of views per parity:
++// { t0, t1, t2, u0, u1 }. A view a step does not read is given a texture that is in the right state anyway
++// (the mask of the frame before as a texture to read; the accepted bars or this frame's memory to write).
++// The count step reads three: the frame, whether the zone moves, and which blocks do.
++constexpr UINT kStages = 5, kTrackStride = 5;
++// The fill shader: per parity { t0 real frame, t1 its mask, u0 the frame frame generation gets }.
++constexpr UINT kFillStride = 3;
++// The compose shader: per (slot, parity) { t0 zone copy, t1 older real, t2 newer real, t3 older input,
++// t4 newer input, t5 older mask, t6 newer mask, u0 generated }.
++constexpr UINT kComposeStride = 8;
++constexpr D3D12_RESOURCE_STATES kRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
++constexpr D3D12_RESOURCE_STATES kWrite = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
++
++}
++
++std::string ExtGuideBandHold::describe() const {
++    unsigned writable = 0;
++    for (unsigned i = 0; i < generatedCount_; ++i) writable += writable_[i] ? 1u : 0u;
++    if (maskOnly_)
++        return std::format("screen text pass: {}x{} mask-only, excluded {}x{}+{}+{} shared={} generated={} writable={} external={}x{}", width_, height_,
++                           excluded_.w, excluded_.h, excluded_.x, excluded_.y, sharesInput_ ? 1 : 0, generatedCount_, writable, externalW_, externalH_);
++    return std::format("{} {}x{} zone={}x{}+{}+{} shared={} mode={} generated={} writable={} external={}", name_, width_, height_, zone_.w, zone_.h, zone_.x, zone_.y,
++                       sharesInput_ ? 1 : 0, outputMode_, generatedCount_, writable,
++                       externalMode_ == 0 ? std::string("off") : std::format("{} {}x{}", externalMode_ == 1 ? "bars-or-mask" : "mask-only", externalW_, externalH_));
++}
++
++void ExtGuideBandHold::setExternalMask(ID3D12Resource* texture, uint32_t width, uint32_t height, unsigned mode) {
++    // The shader gets the size as width | height << 16.
++    const bool use = texture && width && height && width <= 0xFFFFu && height <= 0xFFFFu && mode >= 1 && mode <= 3;
++    external_ = use ? texture : nullptr;
++    externalW_ = use ? width : 0; externalH_ = use ? height : 0; externalMode_ = maskMode_ = use ? mode : 0;
++    if (use) veyra::log::info(name_, std::format("external mask: {} (the graph may choose the mode per picture)", describe()));
++}
++
++bool ExtGuideBandHold::initialize(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format, unsigned outputMode,
++                                 ID3D12Resource* const shared[2]) {
++    if (!device || !width || !height || format == DXGI_FORMAT_UNKNOWN) return false;
++    width_ = width; height_ = height; format_ = format; outputMode_ = outputMode;
++    zone_ = extguideband::zoneFor(width, height);
++    if (!zone_.w || !zone_.h || zone_.x + zone_.w > width || zone_.y + zone_.h > height ||
++        zone_.w % uint32_t(extguideband::kBlock) || zone_.h % uint32_t(extguideband::kBlock)) {
++        veyra::log::warn(name_, std::format("the picture {}x{} has no zone", width, height)); return false;
++    }
++    rule_ = extguideband::ruleFor(height);
++    blocks_ = zone_.w / uint32_t(extguideband::kBlock); blocksY_ = zone_.h / uint32_t(extguideband::kBlock);
++    sharesInput_ = shared != nullptr;
++    if (shared) {
++        for (unsigned i=0;i<2;++i) input_[i]=shared[i];
++    } else {
++        for (auto& texture : input_) texture = makeTexture(device, width_, height_, format_, true);
++    }
++    state_ = makeTexture(device, zone_.w, zone_.h, kCountFormat, true);
++    for (auto& texture : memory_) texture = makeTexture(device, zone_.w, zone_.h, kCountFormat, true);
++    accept_ = makeTexture(device, zone_.w, zone_.h, kFlagFormat, true);
++    for (auto& texture : mask_) texture = makeTexture(device, zone_.w, zone_.h, kFlagFormat, true);
++    blockMoves_ = makeTexture(device, blocks_, blocksY_, kFlagFormat, true);
++    moving_ = makeTexture(device, 1, 1, kFlagFormat, true);
++    zoneCopy_ = makeTexture(device, zone_.w, zone_.h, format_, false);
++    if (!input_[0] || !input_[1] || !state_ || !memory_[0] || !memory_[1] || !accept_ || !mask_[0] || !mask_[1] || !blockMoves_ || !moving_ || !zoneCopy_) return false;
++    std::vector<uint8_t> cs;
++    if (!track_.loadShader("ExtGuideBandHold.dxil", cs) || !track_.create(device, cs, 2 * kStages * kTrackStride, 3, 2, kConstants)) return false;
++    if (!fill_.loadShader("ExtGuideBandHoldFill.dxil", cs) || !fill_.create(device, cs, 2 * kFillStride, 2, 1, kConstants)) return false;
++    if (!compose_.loadShader("ExtGuideBandHoldCompose.dxil", cs) || !compose_.create(device, cs, kMaxGenerated * 2 * kComposeStride, 7, 1, kConstants)) return false;
++    veyra::log::info(name_, std::format("created {}", describe()));
++    return true;
++}
++
++bool ExtGuideBandHold::initializeMaskOnly(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format, unsigned outputMode,
++                                      ID3D12Resource* const shared[2], overlay::Zone excluded) {
++    if (!device || !width || !height || format == DXGI_FORMAT_UNKNOWN || !shared || !shared[0] || !shared[1]) return false;
++    maskOnly_ = true; excluded_ = excluded;
++    width_ = width; height_ = height; format_ = format; outputMode_ = outputMode;
++    zone_ = {}; zone_.w = zone_.size = width; zone_.h = height;   // the whole picture, no block rounding (no bar finder)
++    rule_ = extguideband::ruleFor(height);                              // the fill's reach
++    blocks_ = blocksY_ = 0;
++    sharesInput_ = true;
++    for (unsigned i = 0; i < 2; ++i) input_[i] = shared[i];
++    for (auto& texture : mask_) texture = makeTexture(device, width_, height_, kFlagFormat, true);
++    zoneCopy_ = makeTexture(device, width_, height_, format_, false);
++    if (!mask_[0] || !mask_[1] || !zoneCopy_) return false;
++    std::vector<uint8_t> cs;
++    if (!track_.loadShader("ExtGuideBandHold.dxil", cs) || !track_.create(device, cs, 2 * kStages * kTrackStride, 3, 2, kConstants)) return false;
++    if (!fill_.loadShader("ExtGuideBandHoldFill.dxil", cs) || !fill_.create(device, cs, 2 * kFillStride, 2, 1, kConstants)) return false;
++    if (!compose_.loadShader("ExtGuideBandHoldCompose.dxil", cs) || !compose_.create(device, cs, kMaxGenerated * 2 * kComposeStride, 7, 1, kConstants)) return false;
++    veyra::log::info(name_, describe());
++    return true;
++}
++
++void ExtGuideBandHold::createViews(ID3D12Device* device, DescriptorStager& stager, ID3D12Resource* const real[2],
++                                  ID3D12Resource* const* generated, unsigned generatedCount, ID3D12Resource* const detection[2]) {
++    detection_[0]=detection[0]; detection_[1]=detection[1];
++    real_[0] = real[0]; real_[1] = real[1];
++    generatedCount_ = std::min<unsigned>(generatedCount, kMaxGenerated);
++    for (unsigned i = 0; i < generatedCount_; ++i) generated_[i] = generated[i];
++    for (unsigned parity = 0; parity < 2; ++parity) {
++        ID3D12Resource* const spareRead = mask_[1 - parity].Get();      // the mask of the frame before: no step of this parity writes it
++        // The mask step reads the external mask when there is one (its owner keeps it readable).
++        ID3D12Resource* const externalRead = external_ ? external_ : spareRead;
++        if (maskOnly_) {
++            // The mask-only form runs the mask step alone and has none of the bar finder's textures: t0 and t1 get the mask
++            // of the frame before (readable, not read in mode 3), t2 the external mask, u0 the mask, u1 the mask again (not
++            // written in that step).
++            const UINT base = (parity * kStages + 4) * kTrackStride;
++            stager.stageSrv(spareRead, nullptr, track_.heap.Get(), base);
++            stager.stageSrv(spareRead, nullptr, track_.heap.Get(), base + 1);
++            stager.stageSrv(externalRead, nullptr, track_.heap.Get(), base + 2);
++            makeUav(device, mask_[parity].Get(), kFlagFormat, cpuHandleOf(track_, base + 3));
++            makeUav(device, mask_[parity].Get(), kFlagFormat, cpuHandleOf(track_, base + 4));
++        }
++        // step:                             0 blocks           1 decide           2 count        3 judge                    4 mask
++        ID3D12Resource* const t0[kStages] = {detection_[parity], blockMoves_.Get(), detection_[parity], state_.Get(), accept_.Get()};
++        ID3D12Resource* const t1[kStages] = {detection_[1 - parity], spareRead, moving_.Get(), memory_[1 - parity].Get(), spareRead};
++        ID3D12Resource* const t2[kStages] = {spareRead, spareRead, blockMoves_.Get(), spareRead, externalRead};
++        ID3D12Resource* const u0[kStages] = {blockMoves_.Get(), moving_.Get(), state_.Get(), accept_.Get(), mask_[parity].Get()};
++        ID3D12Resource* const u1[kStages] = {accept_.Get(), accept_.Get(), accept_.Get(), memory_[parity].Get(), memory_[parity].Get()};
++        const DXGI_FORMAT f0[kStages] = {kFlagFormat, kFlagFormat, kCountFormat, kFlagFormat, kFlagFormat};
++        const DXGI_FORMAT f1[kStages] = {kFlagFormat, kFlagFormat, kFlagFormat, kCountFormat, kCountFormat};
++        for (UINT stage = maskOnly_ ? kStages : 0; stage < kStages; ++stage) {
++            const UINT base = (parity * kStages + stage) * kTrackStride;
++            stager.stageSrv(t0[stage], nullptr, track_.heap.Get(), base);
++            stager.stageSrv(t1[stage], nullptr, track_.heap.Get(), base + 1);
++            stager.stageSrv(t2[stage], nullptr, track_.heap.Get(), base + 2);
++            makeUav(device, u0[stage], f0[stage], cpuHandleOf(track_, base + 3));
++            makeUav(device, u1[stage], f1[stage], cpuHandleOf(track_, base + 4));
++        }
++        const UINT fillBase = parity * kFillStride;
++        stager.stageSrv(real_[parity], nullptr, fill_.heap.Get(), fillBase);
++        stager.stageSrv(mask_[parity].Get(), nullptr, fill_.heap.Get(), fillBase + 1);
++        makeUav(device, input_[parity].Get(), format_, cpuHandleOf(fill_, fillBase + 2));
++    }
++    for (unsigned slot = 0; slot < kMaxGenerated; ++slot) writable_[slot] = false;
++    for (unsigned slot = 0; slot < generatedCount_; ++slot) {
++        if (!generated_[slot]) continue;
++        const auto desc = generated_[slot]->GetDesc();
++        if (!(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) || desc.Format != format_ || desc.Width != width_ || desc.Height != height_) continue;
++        for (unsigned parity = 0; parity < 2; ++parity) {
++            const UINT base = (slot * 2 + parity) * kComposeStride;
++            stager.stageSrv(zoneCopy_.Get(), nullptr, compose_.heap.Get(), base);
++            stager.stageSrv(real_[1 - parity], nullptr, compose_.heap.Get(), base + 1);
++            stager.stageSrv(real_[parity], nullptr, compose_.heap.Get(), base + 2);
++            stager.stageSrv(input_[1 - parity].Get(), nullptr, compose_.heap.Get(), base + 3);
++            stager.stageSrv(input_[parity].Get(), nullptr, compose_.heap.Get(), base + 4);
++            stager.stageSrv(mask_[1 - parity].Get(), nullptr, compose_.heap.Get(), base + 5);
++            stager.stageSrv(mask_[parity].Get(), nullptr, compose_.heap.Get(), base + 6);
++            makeUav(device, generated_[slot], format_, cpuHandleOf(compose_, base + 7));
++        }
++        writable_[slot] = true;
++    }
++}
++
++void ExtGuideBandHold::constants(float* c, unsigned stage, bool reset) const {
++    uint32_t values[kConstants] = {zone_.x, zone_.y, zone_.w, stage, outputMode_, reset ? 1u : 0u, uint32_t(rule_.flank), uint32_t(rule_.stand),
++                                         uint32_t(rule_.longest), uint32_t(rule_.shortest), uint32_t(rule_.fresh), uint32_t(rule_.memory),
++                                         uint32_t(rule_.grow), uint32_t(rule_.reach), blocks_, uint32_t(rule_.hole),
++                                         zone_.h, blocksY_, maskMode_, externalW_ | (externalH_ << 16)};
++    // The mask-only form has no bars: flank, stand, longest and shortest carry its excluded rectangle (x, y, w, h).
++    if (maskOnly_) { values[6] = excluded_.x; values[7] = excluded_.y; values[8] = excluded_.w; values[9] = excluded_.h; }
++    for (UINT i = 0; i < kConstants; ++i) c[i] = std::bit_cast<float>(values[i]);
++}
++
++bool ExtGuideBandHold::update(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned parity, bool reset) {
++    if (!list || parity > 1 || !real_[0] || !real_[1] || !zone_.w) return false;
++    if (maskOnly_) return updateMaskOnly(list, tracker, parity);
++    // Nothing this pass keeps is read before it was written: the first frame starts everything over.
++    if (!primed_) { reset = true; primed_ = true; }
++    auto* now = real_[parity]; auto* before = real_[1 - parity];
++    auto* memoryBefore = memory_[1 - parity].Get(); auto* memoryNow = memory_[parity].Get();
++    auto* maskBefore = mask_[1 - parity].Get(); auto* maskNow = mask_[parity].Get();
++    float c[kConstants]{};
++    const auto run = [&](unsigned stage, UINT groupsX, UINT groupsY) {
++        constants(c, stage, reset);
++        const UINT base = (parity * kStages + stage) * kTrackStride;
++        track_.bind(list, c, gpuHandleOf(track_, base).ptr, gpuHandleOf(track_, base + 3).ptr);
++        list->Dispatch(groupsX, groupsY, 1);
++    };
++    const UINT zoneGroupsX = (zone_.w + 7) / 8, zoneGroupsY = (zone_.h + 7) / 8;
++    const UINT blockGroupsX = (blocks_ + 7) / 8, blockGroupsY = (blocksY_ + 7) / 8;
++    // The frame frame generation gets starts as a copy of the real frame (made by the pass that owns it, when
++    // this one fills a shared frame: that pass's update ran first for this parity).
++    if (!sharesInput_) {
++        tracker.queueTransition(list, now, D3D12_RESOURCE_STATE_COPY_SOURCE);
++        tracker.queueTransition(list, input_[parity].Get(), D3D12_RESOURCE_STATE_COPY_DEST);
++        tracker.flushBarriers(list);
++        list->CopyResource(input_[parity].Get(), now);
++    }
++    tracker.queueTransition(list, detection_[parity], kRead);
++    tracker.queueTransition(list, detection_[1 - parity], kRead);
++    tracker.queueTransition(list, now, kRead);
++    tracker.queueTransition(list, before, kRead);
++    tracker.queueTransition(list, maskBefore, kRead);
++    tracker.queueTransition(list, memoryBefore, kRead);
++    tracker.queueTransition(list, accept_.Get(), kWrite);
++    tracker.queueTransition(list, memoryNow, kWrite);
++    tracker.queueTransition(list, blockMoves_.Get(), kWrite);
++    tracker.flushBarriers(list);
++    // 0: which blocks move
++    run(0, blockGroupsX, blockGroupsY);
++    // 1: does the zone move (UAV -> SRV implies full UAV synchronization)
++    tracker.queueTransition(list, blockMoves_.Get(), kRead);
++    tracker.queueTransition(list, moving_.Get(), kWrite);
++    tracker.flushBarriers(list);
++    run(1, 1, 1);
++    // 2: the counts
++    tracker.queueTransition(list, moving_.Get(), kRead);
++    tracker.queueTransition(list, state_.Get(), kWrite);
++    tracker.flushBarriers(list);
++    run(2, zoneGroupsX, zoneGroupsY);
++    // 3: found and followed bars; what is remembered
++    tracker.queueTransition(list, state_.Get(), kRead);
++    tracker.flushBarriers(list);
++    run(3, zoneGroupsX, zoneGroupsY);
++    // 4: the mask
++    tracker.queueTransition(list, accept_.Get(), kRead);
++    tracker.queueUavBarrier(list, memoryNow);
++    tracker.queueTransition(list, maskNow, kWrite);
++    tracker.flushBarriers(list);
++    run(4, zoneGroupsX, zoneGroupsY);
++    // the masked pixels of the frame frame generation gets, filled in
++    tracker.queueTransition(list, maskNow, kRead);
++    tracker.queueUavAccess(list, input_[parity].Get());
++    tracker.flushBarriers(list);
++    float f[kConstants]{};
++    f[0] = std::bit_cast<float>(zone_.x); f[1] = std::bit_cast<float>(zone_.y); f[2] = std::bit_cast<float>(zone_.w); f[3] = std::bit_cast<float>(uint32_t(rule_.reach));
++    f[4] = std::bit_cast<float>(zone_.h);
++    fill_.bind(list, f, gpuHandleOf(fill_, parity * kFillStride).ptr, gpuHandleOf(fill_, parity * kFillStride + 2).ptr);
++    list->Dispatch(zoneGroupsX, zoneGroupsY, 1);
++    for (ID3D12Resource* r : {input_[parity].Get(), maskNow, maskBefore, memoryNow, memoryBefore, accept_.Get(), state_.Get(), moving_.Get(), blockMoves_.Get(), now, before, detection_[parity], detection_[1 - parity]})
++        tracker.queueTransition(list, r, D3D12_RESOURCE_STATE_COMMON);
++    tracker.flushBarriers(list);
++    return true;
++}
++
++// The mask-only form, per real frame: the mask step (the external mask, mode 3), then the fill of the shared copy (the
++// band pass's update for this parity ran first and made it).
++bool ExtGuideBandHold::updateMaskOnly(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned parity) {
++    auto* now = real_[parity];
++    auto* maskBefore = mask_[1 - parity].Get(); auto* maskNow = mask_[parity].Get();
++    const UINT zoneGroupsX = (zone_.w + 7) / 8, zoneGroupsY = (zone_.h + 7) / 8;
++    tracker.transition(list, maskBefore, kRead);
++    tracker.transition(list, maskNow, kWrite);
++    float c[kConstants]{};
++    constants(c, 4, false);
++    const UINT base = (parity * kStages + 4) * kTrackStride;
++    track_.bind(list, c, gpuHandleOf(track_, base).ptr, gpuHandleOf(track_, base + 3).ptr);
++    list->Dispatch(zoneGroupsX, zoneGroupsY, 1);
++    tracker.uavBarrier(list, maskNow);
++    // the masked pixels of the frame frame generation gets, filled in (as the band pass does)
++    tracker.transition(list, now, kRead);
++    tracker.transition(list, maskNow, kRead);
++    tracker.transition(list, input_[parity].Get(), kWrite);
++    float f[kConstants]{};
++    f[0] = std::bit_cast<float>(zone_.x); f[1] = std::bit_cast<float>(zone_.y); f[2] = std::bit_cast<float>(zone_.w); f[3] = std::bit_cast<float>(uint32_t(rule_.reach));
++    f[4] = std::bit_cast<float>(zone_.h);
++    fill_.bind(list, f, gpuHandleOf(fill_, parity * kFillStride).ptr, gpuHandleOf(fill_, parity * kFillStride + 2).ptr);
++    list->Dispatch(zoneGroupsX, zoneGroupsY, 1);
++    tracker.uavBarrier(list, input_[parity].Get());
++    for (ID3D12Resource* r : {input_[parity].Get(), maskNow, maskBefore, now}) tracker.transition(list, r, D3D12_RESOURCE_STATE_COMMON);
++    return true;
++}
++
++bool ExtGuideBandHold::compose(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned slot, unsigned parity, float t) {
++    if (!list || slot >= generatedCount_ || parity > 1 || !writable_[slot] || !real_[0] || !real_[1] || !zone_.w) return false;
++    auto* generated = generated_[slot];
++    // The zone of the generated frame as it was made: the frame itself is written in place.
++    tracker.queueTransition(list, generated, D3D12_RESOURCE_STATE_COPY_SOURCE);
++    tracker.queueTransition(list, zoneCopy_.Get(), D3D12_RESOURCE_STATE_COPY_DEST);
++    tracker.flushBarriers(list);
++    D3D12_TEXTURE_COPY_LOCATION target{}, source{};
++    target.pResource = zoneCopy_.Get(); target.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX; target.SubresourceIndex = 0;
++    source.pResource = generated; source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX; source.SubresourceIndex = 0;
++    const D3D12_BOX box{zone_.x, zone_.y, 0, zone_.x + zone_.w, zone_.y + zone_.h, 1};
++    list->CopyTextureRegion(&target, 0, 0, 0, &source, &box);
++    ID3D12Resource* const reads[] = {zoneCopy_.Get(), real_[0], real_[1], input_[0].Get(), input_[1].Get(), mask_[0].Get(), mask_[1].Get()};
++    for (ID3D12Resource* r : reads) tracker.queueTransition(list, r, kRead);
++    tracker.queueTransition(list, generated, kWrite);
++    tracker.flushBarriers(list);
++    float c[kConstants]{};
++    c[0] = std::bit_cast<float>(zone_.x); c[1] = std::bit_cast<float>(zone_.y); c[2] = std::bit_cast<float>(zone_.w);
++    c[3] = std::bit_cast<float>(zone_.h);
++    c[4] = std::clamp(t, 0.0f, 1.0f);
++    const UINT base = (slot * 2 + parity) * kComposeStride;
++    compose_.bind(list, c, gpuHandleOf(compose_, base).ptr, gpuHandleOf(compose_, base + 7).ptr);
++    list->Dispatch((zone_.w + 7) / 8, (zone_.h + 7) / 8, 1);
++    tracker.queueTransition(list, generated, D3D12_RESOURCE_STATE_COMMON);
++    for (ID3D12Resource* r : reads) tracker.queueTransition(list, r, D3D12_RESOURCE_STATE_COMMON);
++    tracker.flushBarriers(list);
++    return true;
++}
++}
 diff --git a/src/pipeline/FgAntiFlicker.cpp b/src/pipeline/FgAntiFlicker.cpp
 index 8dc795d6ee65f4068ae9eb225679f5cd329b2b1f..87d7ae59f503c1aca98092eeb0ef2ba77728368c 100644
 --- a/src/pipeline/FgAntiFlicker.cpp
@@ -14157,150 +14880,8 @@ index 1353187d3383bf342557c29d4ba0e973f66f51c7..e835219c569ce28fe69587a552b3e6c0
  };
  
  } // namespace veyra::pipeline
-diff --git a/src/pipeline/SubtitleHold.cpp b/src/pipeline/SubtitleHold.cpp
-index 07950f479fb2bf9a82fa8f736cb5746b01abfb07..5cdf22a44e29f70f32d6c3830e66071b71fedb71 100644
---- a/src/pipeline/SubtitleHold.cpp
-+++ b/src/pipeline/SubtitleHold.cpp
-@@ -27,8 +27,20 @@ constexpr D3D12_RESOURCE_STATES kWrite = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
- std::string SubtitleHold::describe() const {
-     unsigned writable = 0;
-     for (unsigned i = 0; i < generatedCount_; ++i) writable += writable_[i] ? 1u : 0u;
--    return std::format("{} {}x{} zone={}x{}+{}+{} shared={} mode={} generated={} writable={}", name_, width_, height_, zone_.w, zone_.h, zone_.x, zone_.y,
--                       sharesInput_ ? 1 : 0, outputMode_, generatedCount_, writable);
-+    if (maskOnly_)
-+        return std::format("screen text pass: {}x{} mask-only, excluded {}x{}+{}+{} shared={} generated={} writable={} external={}x{}", width_, height_,
-+                           excluded_.w, excluded_.h, excluded_.x, excluded_.y, sharesInput_ ? 1 : 0, generatedCount_, writable, externalW_, externalH_);
-+    return std::format("{} {}x{} zone={}x{}+{}+{} shared={} mode={} generated={} writable={} external={}", name_, width_, height_, zone_.w, zone_.h, zone_.x, zone_.y,
-+                       sharesInput_ ? 1 : 0, outputMode_, generatedCount_, writable,
-+                       externalMode_ == 0 ? std::string("off") : std::format("{} {}x{}", externalMode_ == 1 ? "bars-or-mask" : "mask-only", externalW_, externalH_));
-+}
-+
-+void SubtitleHold::setExternalMask(ID3D12Resource* texture, uint32_t width, uint32_t height, unsigned mode) {
-+    // The shader gets the size as width | height << 16.
-+    const bool use = texture && width && height && width <= 0xFFFFu && height <= 0xFFFFu && mode >= 1 && mode <= 3;
-+    external_ = use ? texture : nullptr;
-+    externalW_ = use ? width : 0; externalH_ = use ? height : 0; externalMode_ = maskMode_ = use ? mode : 0;
-+    if (use) veyra::log::info(name_, std::format("external mask: {} (the graph may choose the mode per picture)", describe()));
- }
- 
- bool SubtitleHold::initialize(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format, unsigned outputMode,
-@@ -64,6 +76,27 @@ bool SubtitleHold::initialize(ID3D12Device* device, uint32_t width, uint32_t hei
-     return true;
- }
- 
-+bool SubtitleHold::initializeMaskOnly(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format, unsigned outputMode,
-+                                      ID3D12Resource* const shared[2], overlay::Zone excluded) {
-+    if (!device || !width || !height || format == DXGI_FORMAT_UNKNOWN || !shared || !shared[0] || !shared[1]) return false;
-+    maskOnly_ = true; excluded_ = excluded;
-+    width_ = width; height_ = height; format_ = format; outputMode_ = outputMode;
-+    zone_ = {}; zone_.w = zone_.size = width; zone_.h = height;   // the whole picture, no block rounding (no bar finder)
-+    rule_ = overlay::ruleFor(height);                              // the fill's reach
-+    blocks_ = blocksY_ = 0;
-+    sharesInput_ = true;
-+    for (unsigned i = 0; i < 2; ++i) input_[i] = shared[i];
-+    for (auto& texture : mask_) texture = makeTexture(device, width_, height_, kFlagFormat, true);
-+    zoneCopy_ = makeTexture(device, width_, height_, format_, false);
-+    if (!mask_[0] || !mask_[1] || !zoneCopy_) return false;
-+    std::vector<uint8_t> cs;
-+    if (!track_.loadShader("PushOverlay.dxil", cs) || !track_.create(device, cs, 2 * kStages * kTrackStride, 3, 2, kConstants)) return false;
-+    if (!fill_.loadShader("PushOverlayFill.dxil", cs) || !fill_.create(device, cs, 2 * kFillStride, 2, 1, kConstants)) return false;
-+    if (!compose_.loadShader("PushOverlayCompose.dxil", cs) || !compose_.create(device, cs, kMaxGenerated * 2 * kComposeStride, 7, 1, kConstants)) return false;
-+    veyra::log::info(name_, describe());
-+    return true;
-+}
-+
- void SubtitleHold::createViews(ID3D12Device* device, DescriptorStager& stager, ID3D12Resource* const real[2],
-                                   ID3D12Resource* const* generated, unsigned generatedCount, ID3D12Resource* const detection[2]) {
-     detection_[0]=detection[0]; detection_[1]=detection[1];
-@@ -72,15 +105,28 @@ void SubtitleHold::createViews(ID3D12Device* device, DescriptorStager& stager, I
-     for (unsigned i = 0; i < generatedCount_; ++i) generated_[i] = generated[i];
-     for (unsigned parity = 0; parity < 2; ++parity) {
-         ID3D12Resource* const spareRead = mask_[1 - parity].Get();      // the mask of the frame before: no step of this parity writes it
-+        // The mask step reads the external mask when there is one (its owner keeps it readable).
-+        ID3D12Resource* const externalRead = external_ ? external_ : spareRead;
-+        if (maskOnly_) {
-+            // The mask-only form runs the mask step alone and has none of the bar finder's textures: t0 and t1 get the mask
-+            // of the frame before (readable, not read in mode 3), t2 the external mask, u0 the mask, u1 the mask again (not
-+            // written in that step).
-+            const UINT base = (parity * kStages + 4) * kTrackStride;
-+            stager.stageSrv(spareRead, nullptr, track_.heap.Get(), base);
-+            stager.stageSrv(spareRead, nullptr, track_.heap.Get(), base + 1);
-+            stager.stageSrv(externalRead, nullptr, track_.heap.Get(), base + 2);
-+            makeUav(device, mask_[parity].Get(), kFlagFormat, cpuHandleOf(track_, base + 3));
-+            makeUav(device, mask_[parity].Get(), kFlagFormat, cpuHandleOf(track_, base + 4));
-+        }
-         // step:                             0 blocks           1 decide           2 count        3 judge                    4 mask
-         ID3D12Resource* const t0[kStages] = {detection_[parity], blockMoves_.Get(), detection_[parity], state_.Get(), accept_.Get()};
-         ID3D12Resource* const t1[kStages] = {detection_[1 - parity], spareRead, moving_.Get(), memory_[1 - parity].Get(), spareRead};
--        ID3D12Resource* const t2[kStages] = {spareRead, spareRead, blockMoves_.Get(), spareRead, spareRead};
-+        ID3D12Resource* const t2[kStages] = {spareRead, spareRead, blockMoves_.Get(), spareRead, externalRead};
-         ID3D12Resource* const u0[kStages] = {blockMoves_.Get(), moving_.Get(), state_.Get(), accept_.Get(), mask_[parity].Get()};
-         ID3D12Resource* const u1[kStages] = {accept_.Get(), accept_.Get(), accept_.Get(), memory_[parity].Get(), memory_[parity].Get()};
-         const DXGI_FORMAT f0[kStages] = {kFlagFormat, kFlagFormat, kCountFormat, kFlagFormat, kFlagFormat};
-         const DXGI_FORMAT f1[kStages] = {kFlagFormat, kFlagFormat, kFlagFormat, kCountFormat, kCountFormat};
--        for (UINT stage = 0; stage < kStages; ++stage) {
-+        for (UINT stage = maskOnly_ ? kStages : 0; stage < kStages; ++stage) {
-             const UINT base = (parity * kStages + stage) * kTrackStride;
-             stager.stageSrv(t0[stage], nullptr, track_.heap.Get(), base);
-             stager.stageSrv(t1[stage], nullptr, track_.heap.Get(), base + 1);
-@@ -114,15 +160,18 @@ void SubtitleHold::createViews(ID3D12Device* device, DescriptorStager& stager, I
- }
- 
- void SubtitleHold::constants(float* c, unsigned stage, bool reset) const {
--    const uint32_t values[kConstants] = {zone_.x, zone_.y, zone_.w, stage, outputMode_, reset ? 1u : 0u, uint32_t(rule_.flank), uint32_t(rule_.stand),
-+    uint32_t values[kConstants] = {zone_.x, zone_.y, zone_.w, stage, outputMode_, reset ? 1u : 0u, uint32_t(rule_.flank), uint32_t(rule_.stand),
-                                          uint32_t(rule_.longest), uint32_t(rule_.shortest), uint32_t(rule_.fresh), uint32_t(rule_.memory),
-                                          uint32_t(rule_.grow), uint32_t(rule_.reach), blocks_, uint32_t(rule_.hole),
--                                         zone_.h, blocksY_, 0u, 0u};
-+                                         zone_.h, blocksY_, maskMode_, externalW_ | (externalH_ << 16)};
-+    // The mask-only form has no bars: flank, stand, longest and shortest carry its excluded rectangle (x, y, w, h).
-+    if (maskOnly_) { values[6] = excluded_.x; values[7] = excluded_.y; values[8] = excluded_.w; values[9] = excluded_.h; }
-     for (UINT i = 0; i < kConstants; ++i) c[i] = std::bit_cast<float>(values[i]);
- }
- 
- bool SubtitleHold::update(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned parity, bool reset) {
-     if (!list || parity > 1 || !real_[0] || !real_[1] || !zone_.w) return false;
-+    if (maskOnly_) return updateMaskOnly(list, tracker, parity);
-     // Nothing this pass keeps is read before it was written: the first frame starts everything over.
-     if (!primed_) { reset = true; primed_ = true; }
-     auto* now = real_[parity]; auto* before = real_[1 - parity];
-@@ -192,6 +241,34 @@ bool SubtitleHold::update(ID3D12GraphicsCommandList* list, StateTracker& tracker
-     return true;
- }
- 
-+// The mask-only form, per real frame: the mask step (the external mask, mode 3), then the fill of the shared copy (the
-+// band pass's update for this parity ran first and made it).
-+bool SubtitleHold::updateMaskOnly(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned parity) {
-+    auto* now = real_[parity];
-+    auto* maskBefore = mask_[1 - parity].Get(); auto* maskNow = mask_[parity].Get();
-+    const UINT zoneGroupsX = (zone_.w + 7) / 8, zoneGroupsY = (zone_.h + 7) / 8;
-+    tracker.transition(list, maskBefore, kRead);
-+    tracker.transition(list, maskNow, kWrite);
-+    float c[kConstants]{};
-+    constants(c, 4, false);
-+    const UINT base = (parity * kStages + 4) * kTrackStride;
-+    track_.bind(list, c, gpuHandleOf(track_, base).ptr, gpuHandleOf(track_, base + 3).ptr);
-+    list->Dispatch(zoneGroupsX, zoneGroupsY, 1);
-+    tracker.uavBarrier(list, maskNow);
-+    // the masked pixels of the frame frame generation gets, filled in (as the band pass does)
-+    tracker.transition(list, now, kRead);
-+    tracker.transition(list, maskNow, kRead);
-+    tracker.transition(list, input_[parity].Get(), kWrite);
-+    float f[kConstants]{};
-+    f[0] = std::bit_cast<float>(zone_.x); f[1] = std::bit_cast<float>(zone_.y); f[2] = std::bit_cast<float>(zone_.w); f[3] = std::bit_cast<float>(uint32_t(rule_.reach));
-+    f[4] = std::bit_cast<float>(zone_.h);
-+    fill_.bind(list, f, gpuHandleOf(fill_, parity * kFillStride).ptr, gpuHandleOf(fill_, parity * kFillStride + 2).ptr);
-+    list->Dispatch(zoneGroupsX, zoneGroupsY, 1);
-+    tracker.uavBarrier(list, input_[parity].Get());
-+    for (ID3D12Resource* r : {input_[parity].Get(), maskNow, maskBefore, now}) tracker.transition(list, r, D3D12_RESOURCE_STATE_COMMON);
-+    return true;
-+}
-+
- bool SubtitleHold::compose(ID3D12GraphicsCommandList* list, StateTracker& tracker, unsigned slot, unsigned parity, float t) {
-     if (!list || slot >= generatedCount_ || parity > 1 || !writable_[slot] || !real_[0] || !real_[1] || !zone_.w) return false;
-     auto* generated = generated_[slot];
 diff --git a/src/sink/WasapiAudioSink.cpp b/src/sink/WasapiAudioSink.cpp
-index b9badc502df65f4e865635083dbea3eed4f1d9da..4253600d5af38bbeb85228d812bda86cf36e0f18 100644
+index bb95415e408801365ff6f39dce15c63806e1e5b1..66d4b20f0f5268a2ecc6ce5291b364d5caef5e83 100644
 --- a/src/sink/WasapiAudioSink.cpp
 +++ b/src/sink/WasapiAudioSink.cpp
 @@ -11,6 +11,7 @@
@@ -14310,8 +14891,8 @@ index b9badc502df65f4e865635083dbea3eed4f1d9da..4253600d5af38bbeb85228d812bda86c
 +#include <cwchar>
  #include <format>
  #include <limits>
- #include <SoundTouch.h>
-@@ -810,6 +811,9 @@ bool AudioRenderer::copyPcm(BYTE* destination,const float* input,size_t frames,b
+ #include <utility>
+@@ -814,6 +815,9 @@ bool AudioRenderer::copyPcm(BYTE* destination,const float* input,size_t frames,b
  namespace {
  std::mutex gEndpointMutex;
  std::wstring gPreferredEndpoint;
@@ -14321,7 +14902,7 @@ index b9badc502df65f4e865635083dbea3eed4f1d9da..4253600d5af38bbeb85228d812bda86c
  std::wstring gBitstreamEndpoint;
  bool gForceStereo = false;
  ActiveRenderEndpoint gActiveEndpoint;
-@@ -828,6 +832,27 @@ std::wstring endpointId(IMMDevice* device){
+@@ -832,6 +836,27 @@ std::wstring endpointId(IMMDevice* device){
      if(device&&SUCCEEDED(device->GetId(&raw))&&raw){id=raw;CoTaskMemFree(raw);}
      return id;
  }
@@ -14349,52 +14930,87 @@ index b9badc502df65f4e865635083dbea3eed4f1d9da..4253600d5af38bbeb85228d812bda86c
  std::string narrowName(const std::wstring& w){
      if(w.empty())return {};
      const int n=WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),nullptr,0,nullptr,nullptr);
-@@ -892,29 +917,39 @@ struct AudioRenderer::EndpointNotifier : IMMNotificationClient {
-     std::atomic<HRESULT>* error;std::atomic<unsigned long> refs{1};
-     AudioRenderer* owner=nullptr;
-     explicit EndpointNotifier(std::atomic<HRESULT>* target,AudioRenderer* renderer):error(target),owner(renderer){}
--    void invalidate(const char* why){
-+    void invalidate(const char* why,LPCWSTR id=nullptr){
-         error->store(AUDCLNT_E_DEVICE_INVALIDATED);
--        log::info("audio",std::format("{}; scheduling endpoint rebuild",why));
-+        log::info("audio",id?std::format("{} id={}; scheduling endpoint rebuild",why,narrowName(id)):std::format("{}; scheduling endpoint rebuild",why));
+@@ -905,6 +930,10 @@ struct AudioRenderer::EndpointNotifier : IMMNotificationClient {
+         std::wstring preferredId;
+         bool followsDefault = true;
+         bool onFallback = false;
++        // ext-guide: the endpoint that carries the chosen one's name is in use (onStandIn), or the
++        // default is while that name is looked for (seeksName). Set by start() before registration.
++        bool onStandIn = false;
++        bool seeksName = false;
+     };
+ 
+     std::shared_ptr<State> state;
+@@ -923,7 +952,7 @@ struct AudioRenderer::EndpointNotifier : IMMNotificationClient {
+         return CompareStringOrdinal(stored.c_str(), -1, incoming, -1, TRUE) == CSTR_EQUAL;
      }
-     ULONG STDMETHODCALLTYPE AddRef()override{return ULONG(++refs);}
-     ULONG STDMETHODCALLTYPE Release()override{const ULONG n=ULONG(--refs);if(!n)delete this;return n;}
-     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void** pp)override{if(!pp)return E_POINTER;if(id==__uuidof(IUnknown)||id==__uuidof(IMMNotificationClient)){*pp=this;AddRef();return S_OK;}*pp=nullptr;return E_NOINTERFACE;}
+ 
+-    void invalidate(const char* why) noexcept {
++    void invalidate(const char* why, LPCWSTR id = nullptr) noexcept {
+         if (!state) return;
+         bool notified = false;
+         {
+@@ -935,7 +964,8 @@ struct AudioRenderer::EndpointNotifier : IMMNotificationClient {
+         }
+         if (notified) {
+             try {
+-                log::info("audio", std::format("{}; scheduling endpoint rebuild", why));
++                log::info("audio", id ? std::format("{} id={}; scheduling endpoint rebuild", why, narrowName(id))
++                                      : std::format("{}; scheduling endpoint rebuild", why));
+             } catch (...) {}
+         }
+     }
+@@ -957,17 +987,24 @@ struct AudioRenderer::EndpointNotifier : IMMNotificationClient {
+         return E_NOINTERFACE;
+     }
      // The chosen device going away drops to the default; its return switches back.
 +    // A return under a new id is only seen by its name, and a name cannot be
 +    // read in here (no endpoint object may be released in a callback), so any
 +    // endpoint arriving while the chosen one is away makes start() look again.
-     HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR id,DWORD state)override{
-         if(!id||!owner)return S_OK;
-         if(!owner->followsDefault_.load()&&owner->deviceId_==id&&state!=DEVICE_STATE_ACTIVE)invalidate("chosen render endpoint left the active state");
--        else if(owner->onFallback_.load()&&owner->preferredId_==id&&state==DEVICE_STATE_ACTIVE)invalidate("chosen render endpoint is back");
-+        else if((owner->onFallback_.load()||owner->onStandIn_.load())&&owner->preferredId_==id&&state==DEVICE_STATE_ACTIVE)invalidate("chosen render endpoint is back");
-+        else if(owner->seeksName_.load()&&state==DEVICE_STATE_ACTIVE&&!captureEndpointId(id))invalidate("a render endpoint became active while the chosen one is away",id);
+     HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR id, DWORD deviceState) override {
+         if (!id || !state) return S_OK;
+         if (!state->followsDefault && sameEndpointId(state->deviceId, id) && deviceState != DEVICE_STATE_ACTIVE)
+             invalidate("chosen render endpoint left the active state");
+-        else if (state->onFallback && sameEndpointId(state->preferredId, id) && deviceState == DEVICE_STATE_ACTIVE)
++        else if ((state->onFallback || state->onStandIn) && sameEndpointId(state->preferredId, id) && deviceState == DEVICE_STATE_ACTIVE)
+             invalidate("chosen render endpoint is back");
++        else if (state->seeksName && deviceState == DEVICE_STATE_ACTIVE && !captureEndpointId(id))
++            invalidate("a render endpoint became active while the chosen one is away", id);
          return S_OK;
      }
-     HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR id)override{
--        if(id&&owner&&owner->onFallback_.load()&&owner->preferredId_==id)invalidate("chosen render endpoint was added");
-+        if(id&&owner&&(owner->onFallback_.load()||owner->onStandIn_.load())&&owner->preferredId_==id)invalidate("chosen render endpoint was added");
-+        else if(id&&owner&&owner->seeksName_.load()&&!captureEndpointId(id))invalidate("a render endpoint was added while the chosen one is away",id);
+     HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR id) override {
+-        if (id && state && state->onFallback && sameEndpointId(state->preferredId, id))
++        if (id && state && (state->onFallback || state->onStandIn) && sameEndpointId(state->preferredId, id))
+             invalidate("chosen render endpoint was added");
++        else if (id && state && state->seeksName && !captureEndpointId(id))
++            invalidate("a render endpoint was added while the chosen one is away", id);
          return S_OK;
      }
-     HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR id)override{
-         if(id&&owner&&!owner->followsDefault_.load()&&owner->deviceId_==id)invalidate("chosen render endpoint was removed");
+     HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR id) override {
+@@ -975,7 +1012,12 @@ struct AudioRenderer::EndpointNotifier : IMMNotificationClient {
+             invalidate("chosen render endpoint was removed");
          return S_OK;
      }
--    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR,const PROPERTYKEY)override{return S_OK;}
+-    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
 +    // A new endpoint's name may be written after it turns active.
-+    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR id,const PROPERTYKEY key)override{
-+        if(id&&owner&&owner->seeksName_.load()&&!captureEndpointId(id)&&key.fmtid==PKEY_Device_FriendlyName.fmtid&&key.pid==PKEY_Device_FriendlyName.pid)
-+            invalidate("a render endpoint was named while the chosen one is away",id);
++    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR id, const PROPERTYKEY key) override {
++        if (id && state && state->seeksName && !captureEndpointId(id) && key.fmtid == PKEY_Device_FriendlyName.fmtid && key.pid == PKEY_Device_FriendlyName.pid)
++            invalidate("a render endpoint was named while the chosen one is away", id);
 +        return S_OK;
 +    }
-     HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow,ERole role,LPCWSTR)override{
-         if(flow==eRender&&role==eConsole&&(!owner||owner->followsDefault_.load())){
+     HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow, ERole role, LPCWSTR) override {
+         if (flow == eRender && role == eConsole && state && state->followsDefault) {
              // Same code the write path reports when the device disappears; the
-@@ -968,16 +1003,32 @@ bool AudioRenderer::start(AudioFormat input,double requestedBufferMs,std::wstrin
+@@ -993,6 +1035,8 @@ void AudioRenderer::registerEndpointNotification(){
+     shared->preferredId=preferredId_;
+     shared->followsDefault=followsDefault_.load();
+     shared->onFallback=onFallback_.load();
++    shared->onStandIn=onStandIn_.load();
++    shared->seeksName=seeksName_.load();
+     notifier_=new EndpointNotifier(std::move(shared));
+     const HRESULT hr=enum_->RegisterEndpointNotificationCallback(notifier_);
+     if(FAILED(hr)){
+@@ -1043,16 +1087,32 @@ bool AudioRenderer::start(AudioFormat input,double requestedBufferMs,std::wstrin
      // endpoint opens is seen as stale on the next check and rebuilds again.
      bool stereo=false;
      std::wstring bitstreamEndpoint;
@@ -14431,7 +15047,7 @@ index b9badc502df65f4e865635083dbea3eed4f1d9da..4253600d5af38bbeb85228d812bda86c
          }
      }
      if(!device_){
-@@ -985,6 +1036,11 @@ bool AudioRenderer::start(AudioFormat input,double requestedBufferMs,std::wstrin
+@@ -1060,6 +1120,11 @@ bool AudioRenderer::start(AudioFormat input,double requestedBufferMs,std::wstrin
          if (!checked(hr,"GetDefaultAudioEndpoint")) return false;
      }
      deviceId_=endpointId(device_);
@@ -14443,7 +15059,7 @@ index b9badc502df65f4e865635083dbea3eed4f1d9da..4253600d5af38bbeb85228d812bda86c
      if(!bitstreamEndpoint.empty()&&deviceId_==bitstreamEndpoint){
          lastError_=kRenderReservedForBitstream;
          return false;
-@@ -994,8 +1050,15 @@ bool AudioRenderer::start(AudioFormat input,double requestedBufferMs,std::wstrin
+@@ -1069,8 +1134,15 @@ bool AudioRenderer::start(AudioFormat input,double requestedBufferMs,std::wstrin
      if(!excludedEndpoint.empty()&&(deviceId_.empty()||
          CompareStringOrdinal(deviceId_.data(),int(deviceId_.size()),excludedEndpoint.data(),int(excludedEndpoint.size()),TRUE)==CSTR_EQUAL))
          return checked(HRESULT_FROM_WIN32(ERROR_CIRCULAR_DEPENDENCY),"Choose a real output for virtual speaker audio");
@@ -14461,7 +15077,7 @@ index b9badc502df65f4e865635083dbea3eed4f1d9da..4253600d5af38bbeb85228d812bda86c
          reinterpret_cast<void**>(&client_));
      if (!checked(hr,"Activate AudioClient")) return false;
 diff --git a/src/source/CaptureCardSource.cpp b/src/source/CaptureCardSource.cpp
-index a58b7beff5db04c0e18d0dfa19492e905bf7f440..116189d6b2c79742fa16751724e33689e9e84636 100644
+index 76a64237620b0a34942d969949a0de0164462ab1..26753a4877cf027d6871274da2df743b9d05ce59 100644
 --- a/src/source/CaptureCardSource.cpp
 +++ b/src/source/CaptureCardSource.cpp
 @@ -9,6 +9,9 @@
@@ -14484,7 +15100,7 @@ index a58b7beff5db04c0e18d0dfa19492e905bf7f440..116189d6b2c79742fa16751724e33689
  #include "veyra/pipeline/ColorMetadata.h"
  #include "veyra/FileIdentity.h"
  #include "veyra/Log.h"
-@@ -608,7 +614,7 @@ static void commitCaptureSample(const CaptureMediaLayout& layout,const uint8_t*
+@@ -873,7 +879,7 @@ static void commitCaptureSample(const CaptureMediaLayout& layout,const uint8_t*
  }
  // Copies pixels and proxy for a frame whose upload target (and optional picture
  // comparison metadata) has already been prepared by selectCaptureUploadTarget().
@@ -14493,7 +15109,7 @@ index a58b7beff5db04c0e18d0dfa19492e905bf7f440..116189d6b2c79742fa16751724e33689
      auto* upload=pipeline::captureUploadFrame(&frame);
      const bool flip=layout.bottomUp!=flipRows;
      const auto sampleProxy=[&]{
-@@ -621,7 +627,7 @@ static bool copyCapturePixels(const CaptureMediaLayout& layout,const uint8_t* da
+@@ -886,7 +892,7 @@ static bool copyCapturePixels(const CaptureMediaLayout& layout,const uint8_t* da
      // selected target (upload memory or CPU planes) is the one holding it.
      // VEYRA_TEST_CAPTURE_COPY_REPEATS=1 copies every sample (A/B).
      static const bool copyRepeats=GetEnvironmentVariableW(L"VEYRA_TEST_CAPTURE_COPY_REPEATS",nullptr,0)>0;
@@ -14502,7 +15118,7 @@ index a58b7beff5db04c0e18d0dfa19492e905bf7f440..116189d6b2c79742fa16751724e33689
         upload->pictureId==upload->contentPictureId&&upload->contentDirect==upload->direct&&upload->contentFlipped==flip){
          sampleProxy();
          return true;
-@@ -641,15 +647,183 @@ static bool copyCapturePixels(const CaptureMediaLayout& layout,const uint8_t* da
+@@ -906,15 +912,183 @@ static bool copyCapturePixels(const CaptureMediaLayout& layout,const uint8_t* da
  // is interleaved into the frame's NV12 layout here instead of in the graph.
  // commit: the caller copies a new picture into `pictures` after publishing the
  // frame (commitCaptureSample); without it the copy happens here.
@@ -14688,7 +15304,7 @@ index a58b7beff5db04c0e18d0dfa19492e905bf7f440..116189d6b2c79742fa16751724e33689
              const auto* info=pipeline::captureUploadFrame(&frame);
              if(info&&info->pictureValid&&info->pictureRepeat&&info->pictureId==expectedRepeatId){
                  *skipCopyIfRepeat=true;
-@@ -657,10 +831,13 @@ static bool writeCaptureFrame(const CaptureMediaLayout& layout,const uint8_t* da
+@@ -922,10 +1096,13 @@ static bool writeCaptureFrame(const CaptureMediaLayout& layout,const uint8_t* da
              }
          }
      }
@@ -14703,7 +15319,7 @@ index a58b7beff5db04c0e18d0dfa19492e905bf7f440..116189d6b2c79742fa16751724e33689
      static constexpr auto videoGapTimeout=std::chrono::seconds(3);
      HANDLE deviceLease = nullptr;
      const std::atomic<bool>* cancelled = nullptr;
-@@ -686,6 +863,66 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -951,6 +1128,66 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
      // 1-3 ms and used to block tryRead for its whole duration, sweep
      // 2026-09-22 C3), then publishes it by pointer swap.
      AVFrame* stagingFrame=nullptr;bool stagingBusy=false;
@@ -14770,7 +15386,7 @@ index a58b7beff5db04c0e18d0dfa19492e905bf7f440..116189d6b2c79742fa16751724e33689
      // Owner wake event for tryRead callers that prefer an event over a timer
      // (capture latency review item 2).
      HANDLE frameEvent=nullptr;
-@@ -862,7 +1099,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -1127,7 +1364,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
          // A new picture's reference copy runs when this call returns, after the publish below.
          struct CommitAfterPublish{Impl& p;const uint8_t* data;bool& owed;~CommitAfterPublish(){if(owed)commitCaptureSample(p.layout,data,p.pictureReference);}} commitLater{*this,data,commitPicture};
          {std::lock_guard lock(mutex);if(stagingFrame&&!stagingBusy){stagingBusy=true;staged=stagingFrame;}}
@@ -14779,7 +15395,7 @@ index a58b7beff5db04c0e18d0dfa19492e905bf7f440..116189d6b2c79742fa16751724e33689
          {
              std::lock_guard lock(mutex);
              if(staged)stagingBusy=false;
-@@ -907,7 +1144,10 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -1172,7 +1409,10 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
      }
      const bool uploadFrames=uploadFormat!=AV_PIX_FMT_NONE;
      unsigned uploadBacked=0;
@@ -14791,7 +15407,7 @@ index a58b7beff5db04c0e18d0dfa19492e905bf7f440..116189d6b2c79742fa16751724e33689
          *f=uploadFrames?pipeline::allocCaptureUploadFrame(static_cast<ID3D12Device*>(desc.d3d12Device),uploadFormat,unsigned(p.info.width),unsigned(p.info.height),packed10):nullptr;
          if(*f){++uploadBacked;continue;}
          *f=av_frame_alloc();if(!*f)return false;
-@@ -916,7 +1156,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -1181,7 +1421,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
          // the ingest copy is one memcpy per plane instead of one per row.
          if(av_frame_get_buffer(*f,256)<0)return false;
      }
@@ -14800,7 +15416,7 @@ index a58b7beff5db04c0e18d0dfa19492e905bf7f440..116189d6b2c79742fa16751724e33689
      p.stagingBusy=false;
      if(!p.frameEvent)p.frameEvent=CreateEventW(nullptr,TRUE,FALSE,nullptr);
      else ResetEvent(p.frameEvent);
-@@ -1074,7 +1314,24 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -1339,7 +1579,24 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
                  }
                  if(signalProbeEnabled&&arrival>=nextSignalProbe){nextSignalProbe=arrival+std::chrono::seconds(1);probeNow=true;}}
              if(probeNow)signalSample=sampleCaptureSignal(layout,data,size_t(sample->GetActualDataLength()));
@@ -14826,7 +15442,7 @@ index a58b7beff5db04c0e18d0dfa19492e905bf7f440..116189d6b2c79742fa16751724e33689
          }
          {
              std::lock_guard lock(mutex);
-@@ -1143,47 +1400,124 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -1408,47 +1665,124 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
                      entry.reset=entry.reset||((driverBreak||clockBreak)&&codec!=CaptureCodec::Mjpeg);
                      compressedQueue.push_back(std::move(entry));enqueued=true;
                  }else{
@@ -14989,7 +15605,7 @@ index a58b7beff5db04c0e18d0dfa19492e905bf7f440..116189d6b2c79742fa16751724e33689
                      }
                  }
                  if(watchDriverCadence){
-@@ -1213,6 +1547,44 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -1478,6 +1812,44 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
          if(repeatCount==1||(repeatCount&&repeatCount%50==0))
              log::info("capture-mailbox",std::format("retainedFirstCopies={} (same-picture repeat discarded, original timestamp retained)",repeatCount));
          if(timingSequence&&(timingSequence%120==0||lockWaitMs>5))log::info("capture-callback",std::format("source={} entryToLockMs={:.3f} entryToCopiedMs={:.3f} bytes={} compressed={} arrivalDeltaMs={:.3f} ptsDeltaMs={:.3f} sampleDurationMs={:.3f} (callback cost, not display latency)",timingSequence,lockWaitMs,(copied100ns-std::chrono::duration_cast<std::chrono::nanoseconds>(arrival.time_since_epoch()).count()/100)/10000.0,sample->GetActualDataLength(),compressedPath,arrivalDeltaMs,ptsDeltaMs,hasStopTime?double(sampleEnd-sampleStart)/10000:-1));
@@ -15034,7 +15650,7 @@ index a58b7beff5db04c0e18d0dfa19492e905bf7f440..116189d6b2c79742fa16751724e33689
          if(log::verboseFrameLogs()&&timingSequence)log::info("capture-ingress-sample",std::format("source={} arrival={} copied={} compressed={}",timingSequence,std::chrono::duration_cast<std::chrono::nanoseconds>(arrival.time_since_epoch()).count()/100,copied100ns,compressedPath));
          wake.notify_one();return S_OK;
      }
-@@ -3276,7 +3648,7 @@ void CaptureCardSource::closeGraph(bool stopped)noexcept{
+@@ -3555,7 +3927,7 @@ void CaptureCardSource::closeGraph(bool stopped)noexcept{
      if(p.workerFrame)av_frame_free(&p.workerFrame);
      for(auto*& frame:p.compressedFree)if(frame)av_frame_free(&frame);
      p.compressedFree.clear();
@@ -15043,7 +15659,7 @@ index a58b7beff5db04c0e18d0dfa19492e905bf7f440..116189d6b2c79742fa16751724e33689
      if(p.pendingHardware)av_frame_free(&p.pendingHardware);if(p.hardwareRead)av_frame_free(&p.hardwareRead);
      p.compressedDecoder.close();
      if(p.decodeDevice){p.decodeDevice->Release();p.decodeDevice=nullptr;}if(p.decodeQueue){p.decodeQueue->Release();p.decodeQueue=nullptr;}
-@@ -3285,7 +3657,7 @@ void CaptureCardSource::closeGraph(bool stopped)noexcept{
+@@ -3564,7 +3936,7 @@ void CaptureCardSource::closeGraph(bool stopped)noexcept{
      p.sequence=p.received=p.dropped=p.lastDrop=p.pendingSequence=p.retainedRepeats=0;p.pending=p.pendingRetained=p.callbackError=p.configured=p.forceDiscontinuity=false;p.lastPts=p.readAgeMs=0;
      p.recentArrivals.clear();
      p.signalProbeEnabled=false;p.signalProbe={};p.nextSignalProbe={};
