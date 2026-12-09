@@ -34,7 +34,7 @@ So every game frame carries one diagonal of each block, which is half of the 4K 
 
 When the HUD travels as its own layer (byte 48 bit 2 of the packet, below), the pixels of A and B under the HUD come from the game's frame without the HUD, encoded with the PQ curve at 10 bits. Every other pixel is the game's own finished pixel, bit for bit.
 
-The request also has a color option. With 0, a pixel of A or B has the color of the 4K pixel it was taken from. With 1, it has that pixel's brightness and the mean color of its 2x2 block. The PC app in this project asks for 0.
+The request also has a color option. With 0, a pixel of A or B has the color of the 4K pixel it was taken from. With 1, it has that pixel's brightness and the mean color of its 2x2 block. The settings file in this project asks for 1 (`piecesform=1`). The app's own default is 0.
 
 ## Frame D
 
