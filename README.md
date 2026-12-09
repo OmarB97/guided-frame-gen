@@ -4,6 +4,10 @@ This takes GTA VI on a PS5 Pro from 40 fps (with the fps unlocker) to 4K 120 on 
 
 The game sends its own motion and depth data to a PC through the HDMI cable, and a patched [Veyra](https://github.com/Likely7/Veyra-NRVideo) uses that to make the extra frames. So the frames in between come from what the game is really doing instead of the PC guessing.
 
+<p align="center"><img src="assets/motion-clip.webp" alt="Three short scenes from the game, side by side in slow motion. On the left the PC guesses the motion, and a van, a road sign and a taxi break up as they move. On the right the game's own motion data is used and they stay whole." width="100%"></p>
+
+Slowed down about 4x. Watch the edges of the van, the road sign and the taxi.
+
 <p align="center"><img src="assets/how-it-works-light.png#gh-light-mode-only" alt="For every game frame the console sends three 1080p frames: one with the game's motion, depth and the HUD, and two that carry the 4K frame without the HUD. The PC builds the 4K frame, makes the frames in between and draws the HUD last."><img src="assets/how-it-works-dark.png#gh-dark-mode-only" alt="For every game frame the console sends three 1080p frames: one with the game's motion, depth and the HUD, and two that carry the 4K frame without the HUD. The PC builds the 4K frame, makes the frames in between and draws the HUD last."></p>
 
 One real game frame, recorded off my capture card. The bottom row is put together from those three frames by a script, it isn't a screenshot of the PC app.
