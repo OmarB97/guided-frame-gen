@@ -10,7 +10,7 @@
 #define M40_DATA_FIRST 1 /* the data pictures go before the game's picture; before the includes: profile.h checks the header's lead field by it */
 /* The 40 fps sender. On the switch values 7 and up it sends two pick pictures per game frame; for the values 9
  * and 10 the game's HUD picture is one more input of the encode pass, whose packet then carries HUD records
- * (docs/data-format.md). The program bundle is packed with LZMA; the code lies in four places (stub.ld). */
+ * (docs/data-format.md). The program bundle is packed with LZMA; the code lies in five places (stub.ld). */
 /* The scene part (the lines that name M40_SCENE): on top of the HUD records, and for the switch
  * values 11 to 18 its own pieces pass (../packer/slot2_pick.cl), which can make the pick pictures without the HUD
  * (docs/data-format.md, byte 48 bit 2) and runs twice in a group, before the scan and after the last data pass,
@@ -464,7 +464,9 @@ static int queue_allows(M40Dynamic*d,const MdVideoApi*v,uint32_t handle){
         (void)v->sleep_us(1000);n=flips_waiting(d,v,handle);if(n<0)return -1;if(n<M40_QUEUE_LIMIT)return 1;}
     ++d->brake_skips;return 0;
 }
-static void flip_refused(M40Dynamic*d,const MdVideoApi*v,uint32_t handle){
+/* A function of its own (not put into its caller) so that tick40 fits its place (stub.ld); it runs only when the
+ * video library refuses a flip. */
+__attribute__((noinline)) static void flip_refused(M40Dynamic*d,const MdVideoApi*v,uint32_t handle){
     ++d->refusals;d->refused_gc=d->refused_pending=0xff;
     if(flips_waiting(d,v,handle)>=0){d->refused_gc=d->queue_gc;d->refused_pending=d->queue_pending;}
     if(++d->refused_run>=M40_REFUSE_LATCH){d->status=13;d->runtime->stop=1;}

@@ -40,7 +40,7 @@ ENTRY = {'hook': 6, 'setup': 7, 'run': 8, 'count': 12}   # entry numbers, the sa
 # of ours by a table of weights, 7 and 8 two pick pictures per game frame, 9 and 10 with HUD records, 11 to 18 with
 # the sender's second pieces pass, which can make the pick pictures without the HUD.
 #   'value'  the byte follows the "pieces" field of the PC's heartbeat; needs helper patch 0006 as well.
-# Its code is written in four places (see CODE_KEEP_OUT and CODE_KEEP_OUT_40 below).
+# Its code is written in five places (see CODE_KEEP_OUT and CODE_KEEP_OUT_40 below).
 PIECES_FILES = {'scene': (('pieces2-scene-value', 'two pick pictures without HUD, heartbeat value', 'value'),)}
 # The console's helper is known to take a title of 47 characters; a longer one is not known to work.
 assert len(PIECES_FILES['scene'][0][1]) <= 47, 'the title is longer than the helper is known to take'
@@ -51,10 +51,11 @@ PIECES_MAX = {'scene': 18}
 # tests exactly those 111 bytes before it uses the place, so code of ours on either side does not disturb it.
 CODE_FROM, CODE_END = 0x8F69310, 0x8F6C000
 CODE_KEEP_OUT = (0x8F69500, 0x8F69570)
-# From v2.0.0 on the same unlocker (ViceTuner) puts up to five pieces of code at 8F6A800 to 8F6A9B7 instead, and tests
-# each piece's own bytes in the same way. The 40 fps file is the one used together with it and writes nothing from
-# 8F6A800 up to 8F6A9C0 either. The 60 Hz files still do: their code is one block from 8F69610 up.
-CODE_KEEP_OUT_40 = (0x8F6A800, 0x8F6A9C0)
+# From v2.0.0 to v2.1.1 the same unlocker (ViceTuner) puts up to five pieces of code at 8F6A800 to 8F6A9B7 instead,
+# and in v2.2.0 up to seven pieces at 8F6B400 to 8F6B62F. It tests each piece's own bytes in the same way. The 40 fps
+# file is the one used together with it and writes nothing from 8F6A800 up to 8F6A9C0 or from 8F6B400 up to 8F6B630
+# either. The 60 Hz files still do: their code is one block from 8F69610 up.
+CODE_KEEP_OUT_40 = ((0x8F6A800, 0x8F6A9C0), (0x8F6B400, 0x8F6B630))
 # The close fix. Without it, closing this game version hangs and ends with the console's error message when no other
 # tool has applied the same fix (the public fps unlocker does, so the 40 fps file does not carry it). Seven bytes of
 # game code at one place are replaced: the game skips a save-data probe on its way out and reports no error. The
@@ -208,7 +209,7 @@ def make_doc(file_id, build, version=GAME_VERSIONS[0]):
         code_at = file_at
     else:
         code_pieces = pieces(code)
-    keep_out = (CODE_KEEP_OUT, CODE_KEEP_OUT_40) if 'ranges' in build['code'] else (CODE_KEEP_OUT,)
+    keep_out = (CODE_KEEP_OUT, *CODE_KEEP_OUT_40) if 'ranges' in build['code'] else (CODE_KEEP_OUT,)
     for offset, chunk in code_pieces:
         at = code_at + offset
         assert CODE_FROM <= at and at + len(chunk) <= CODE_END

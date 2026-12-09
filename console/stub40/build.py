@@ -53,19 +53,21 @@ STATE_AT, STATE_ROOM = c_number('M40_STATE_OFF'), c_number('M40_STATE_ROOM')
 HOOK_AT, HOOK_OLD, HOOK_NEW = 0x852213D, 0x70, 0x74
 SETUP_AT, RUN_AT = c_number('M40_SETUP_OFF'), c_number('M40_RUN_OFF')
 PIECES_AT = c_number('M40_PIECES_OFF')   # the pieces switch byte; the state must end below it
-# The code lies in four places in the unused bytes at the end of the game's code: two below the entry, one from the
-# entry up, one behind it (stub.ld names the functions of each). Each is (section, first byte, end).
+# The code lies in five places in the unused bytes at the end of the game's code: two below the entry, one from the
+# entry up, two behind it (stub.ld names the functions of each). Each is (section, first byte, end).
 PLACES = (('.text.low', 0x8F69310, 0x8F69500), ('.text.mid', 0x8F69570, CODE_AT),
-          ('.text', CODE_AT, 0x8F6A800), ('.text.high', 0x8F6A9C0, CODE_END))
+          ('.text', CODE_AT, 0x8F6A800), ('.text.tick', 0x8F6A9C0, 0x8F6B400), ('.text.high', 0x8F6B630, CODE_END))
 # Never ours, whatever stub.ld says: the bytes the public fps unlocker writes there when its own frame generation is
-# off. Up to v1.32 that is the 111 bytes of its 120 Hz hook at 0x8F69500. From v2.0.0 on (it is called ViceTuner
-# since) it is up to five pieces of code at 0x8F6A800 to 0x8F6A9B7, the 120 Hz hook among them; its own notes count
-# the bytes from 0x8F6A9C0 up as free again. A layout that puts a byte there is refused below.
+# off. Up to v1.32 that is the 111 bytes of its 120 Hz hook at 0x8F69500. From v2.0.0 to v2.1.1 (it is called
+# ViceTuner since v2.0.0) it is up to five pieces of code at 0x8F6A800 to 0x8F6A9B7, the 120 Hz hook among them. In
+# v2.2.0 it is up to seven pieces at 0x8F6B400 to 0x8F6B62F, which its own notes give as the whole of its code
+# there. A layout that puts a byte on any of the three is refused below.
 KEEP_OUT = ((0x8F69500, 0x8F69570, 'the fps unlocker up to v1.32'),
-            (0x8F6A800, 0x8F6A9C0, 'ViceTuner v2.0.0 to v2.1.1'))
-# The same for the state: ViceTuner v2.1.0 and v2.1.1 write 12 bytes at 0xE7C7F00 when their weather fix is on,
+            (0x8F6A800, 0x8F6A9C0, 'ViceTuner v2.0.0 to v2.1.1'),
+            (0x8F6B400, 0x8F6B630, 'ViceTuner v2.2.0'))
+# The same for the state: ViceTuner from v2.1.0 on writes 12 bytes at 0xE7C7F00 when its weather fix is on,
 # in the unused memory between the state's end and the three switch bytes. The state must end below them.
-STATE_KEEP_OUT = (0xE7C7F00, 0xE7C7F0C, 'ViceTuner v2.1.0 and v2.1.1')
+STATE_KEEP_OUT = (0xE7C7F00, 0xE7C7F0C, 'ViceTuner v2.1.0 to v2.2.0')
 # The weights of the pieces pass, one table for each value of the switch byte (1 average, 2 picks,
 # 3 soft; the header's table number is one less), one row for each value of the frame counter and 3. A row gives
 # the weights of the 2x2 block's pixels in the order (0,0), (1,0), (0,1), (1,1) and adds up to 16. "picks" shows
@@ -86,8 +88,8 @@ PIECE_BANKS, DATA_BANKS, QUEUE_LIMIT, QUEUE_WAIT_MS = (
     c_number(name) for name in ('M40_PIECE_BANKS', 'M40_BANKS', 'M40_QUEUE_LIMIT', 'M40_QUEUE_WAIT_MS'))
 # The build this source is known by, made with LLVM 23.1.2 and the LZMA library of Python 3.14: SHA-256 of the
 # code file and of the state.
-PUBLISHED = {'code': 'd44f763c4aacc2f9a1a55745af6156b61b1595aa2275626d22cad04141d6e0ba',
-             'state': 'c7f4a86fbdba7ec634b8b03f7ac2eef9fe4d7d3e4c78565ddef744908b6e625a'}
+PUBLISHED = {'code': '74388411000862edb89464c69692acd876ebef2aa46c01797b7ba370ce6fb7e9',
+             'state': 'e3921c3f87efc36c6ebdd87b78feef342afdc29fa6315a11dc367d18ff179683'}
 # The GPU cache packets the sender puts before and after each program (the same words the game uses around its
 # own compute passes). The sender checks them before it sets anything up.
 PRE_PASS = struct.pack('<8I', 0xC0065800, 0, 0xFFFFFFFF, 0x00FFFFFF, 0, 0, 0x19, 0x0002C380)
@@ -106,10 +108,22 @@ def compile_code():
     flags = ['-target', 'x86_64-unknown-freebsd', '-ffreestanding', '-ffunction-sections',
              '-fno-stack-protector', '-fPIC', '-Oz', '-mno-sse', '-mno-mmx', '-fno-vectorize',
              '-fno-slp-vectorize',
-             # For size, 258 bytes together: no frame pointer in the C functions (hook.S keeps its own), the
-             # choice of instructions tuned for the console's processor (still nothing an older x86-64 lacks),
-             # and the smallest helpers put into their callers.
-             '-fomit-frame-pointer', '-mtune=znver2', '-mllvm', '-inline-threshold=15',
+             # For size: no frame pointer in the C functions (hook.S keeps its own), the choice of instructions
+             # tuned for the console's processor (still nothing an older x86-64 lacks), and only the very smallest
+             # helpers put into their callers.
+             '-fomit-frame-pointer', '-mtune=znver2', '-mllvm', '-inline-threshold=5',
+             # For size again, about 600 bytes together. Without any one of them the code does not fit its five
+             # places as stub.ld lays it out (tick40 cannot be split and must fit the place between two stretches
+             # that are not ours; it does with flip_refused as a function of its own, entry.c).
+             # They are compiler settings few projects use, so the host test was also built for x86-64
+             # with them and run, and the linked code was checked against what the first of them assumes
+             # (README.md, "The build", says how). In turn: a caller
+             # knows which registers a function of this file really changes and keeps values in the others
+             # across the call (enable-ipra); loops keep their plain index instead of a second running pointer
+             # (disable-lsr); the blocks of a function stay in source order (disable-block-placement); no copies
+             # of a test are made to shorten a jump chain (jump-threading-threshold=0).
+             '-mllvm', '-enable-ipra', '-mllvm', '-disable-lsr', '-mllvm', '-disable-block-placement',
+             '-mllvm', '-jump-threading-threshold=0',
              '-Wall', '-Wextra', '-Werror', *FAMILY_FLAGS,
              # Functions of the shared sources are left unused on purpose (the profile's range checks run in the
              # host test below, not on the console).
@@ -127,7 +141,7 @@ def compile_code():
     assert re.search(r'0*%x\s+g\s+F\s+\.text.*md_hook' % CODE_AT, run(OBJDUMP, '-t', O + '/code.elf'))
     # code.bin starts at the first place and runs to the end of the last; the bytes between the places are zeros
     # in it and are never written to the console. Every section of the linked file that is loaded must be one of
-    # the four places, start at its address and end inside it, and none may hold a byte of a stretch that is
+    # the five places, start at its address and end inside it, and none may hold a byte of a stretch that is
     # another project's.
     places = PLACES
     loaded = {name: (int(size, 16), int(at, 16)) for name, size, at in
@@ -143,7 +157,7 @@ def compile_code():
         covered[at - file_at:at - file_at + size] = bytes([1]) * size
         ranges.append({'at': hex(at), 'bytes': size, 'room': end - at})
     assert len(covered) == len(code) == places[-1][1] - file_at + loaded[places[-1][0]][0]
-    assert not any(byte for byte, ours in zip(code, covered) if not ours), 'bytes outside the four places'
+    assert not any(byte for byte, ours in zip(code, covered) if not ours), 'bytes outside the five places'
     assert code[CODE_AT - file_at:][:4] == bytes.fromhex('554889e5')
     return code, {'file_at': hex(file_at), 'ranges': ranges}
 
@@ -210,8 +224,8 @@ def main():
         'tools': versions,
         'matches_published': matches,
         'profile': PROFILE,
-        # 'at' is the entry. 'bytes' and 'room' are those of the four places together; 'file' starts at
-        # 'file_at', and 'ranges' lists the four places that are written (the bytes between them never are).
+        # 'at' is the entry. 'bytes' and 'room' are those of the five places together; 'file' starts at
+        # 'file_at', and 'ranges' lists the five places that are written (the bytes between them never are).
         'code': {'at': hex(CODE_AT), 'room': code_room, 'file': 'code.bin', 'bytes': code_bytes,
                  'sha256': sha(code), 'build_id': digest[:4].hex(), **places},
         'state': {'at': hex(STATE_AT), 'room': STATE_ROOM, 'file': 'state.bin', 'bytes': len(state),
@@ -237,7 +251,7 @@ def main():
     }
     (OUT / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print('compiler: %s; linker: %s' % (versions['clang'], versions['ld.lld']))
-    print('40 fps sender code %d bytes of %d in four places, %s build %s' % (code_bytes, code_room, sha(code),
+    print('40 fps sender code %d bytes of %d in five places, %s build %s' % (code_bytes, code_room, sha(code),
                                                                               digest[:4].hex()))
     for place in places['ranges']:
         print('  %d bytes of %d at %s' % (place['bytes'], place['room'], place['at']))
