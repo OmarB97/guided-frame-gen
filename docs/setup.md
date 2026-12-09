@@ -70,6 +70,8 @@ If the unlocker already ran since the console started, restart the console after
 
 ViceTuner v2.1.1 keeps its settings in `/data/vicetuner/config.txt` and its log in `/data/vicetuner/vicetuner.log`. Going by its source, the same values go there, plus `fg=0` and `lfc=0` so its own frame generation stays off. It doesn't use `daemon` anymore and always stays loaded. If it finds no `config.txt`, it takes over an old `/data/gtavi-unlockfps/fps.txt`. The cheat file keeps clear of the spots in the game's code where ViceTuner v2.0.0 to v2.1.1 put theirs. v2.1.1 changes the game's frame timing in the pause menu and on the map. The data waits there and comes back when you play again. I haven't run ViceTuner with this yet.
 
+Don't use ViceTuner v2.2.0 with this yet. It moved its code onto the spot where the cheat file has its own. Going by its source, whichever of the two gets there first keeps the spot: either the helper says "holds other bytes; nothing was written" and the data stays off, or ViceTuner finds no room for its 120 Hz switch and the game stays at 60 Hz. Use v2.1.1 or older.
+
 I ran VI-Patch's no vignette, skip intro logos, weather fix and no depth of field next to v1.0.2. I haven't checked its other options, and I haven't gone through any of them again with v2.0.
 
 Don't run this together with other payloads that patch the game's frame output, like the frame generation ones that run on the console itself (ps5-mvfg, LPZ-Framegen). I haven't tried any of them next to this.
@@ -86,7 +88,7 @@ I haven't tried letting the unlocker write the settings file itself on its first
 
 Leave every entry marked "leave on" as it is.
 
-Other cheat or patch files for GTA VI can stay, as long as none of them writes into the same code area ([known-limits.md](known-limits.md) has the addresses). The fps unlocker doesn't, up to ViceTuner v2.1.1 with its own frame generation and LFC off.
+Other cheat or patch files for GTA VI can stay, as long as none of them writes into the same code area ([known-limits.md](known-limits.md) has the addresses). The fps unlocker doesn't, up to ViceTuner v2.1.1 with its own frame generation and LFC off. ViceTuner v2.2.0 does.
 
 If you'd rather build the cheat file from source, the steps are in [`console/stub40/README.md`](../console/stub40/README.md) and [`console/cheat-file/README.md`](../console/cheat-file/README.md). You need clang, ld.lld, objdump and llvm-mc. The build compares your result with the published hashes, and it matches byte for byte with LLVM 23.1.2.
 
@@ -179,4 +181,4 @@ Another patch is holding the game's frame timing. The data switches itself off a
 
 ### The helper says "holds other bytes; nothing was written"
 
-Another patch already uses the memory this project needs. [known-limits.md](known-limits.md) has the addresses. If you run ViceTuner with the cheat file that came with v2.0, that's the reason: get the current cheat file.
+Another patch already uses the memory this project needs. [known-limits.md](known-limits.md) has the addresses. If you run ViceTuner with the cheat file that came with v2.0, that's the reason: get the current cheat file. If you run ViceTuner v2.2.0, that's the reason too: use v2.1.1 or older.

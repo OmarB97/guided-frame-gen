@@ -80,6 +80,7 @@ What the sender holds:
   in between are the public fps unlocker's and are never written (`../../docs/known-limits.md`): 0x8f69500 to
   0x8f69570, where it puts the 111 bytes of its 120 Hz hook up to its v1.32, and 0x8f6a800 to 0x8f6a9c0, where it
   puts up to five pieces of code from v2.0.0 on (as ViceTuner, up to v2.1.1, with its own frame generation and LFC off).
+  ViceTuner v2.2.0 puts its code at 0x8f6b400 to 0x8f6b630 instead, inside the last place: this build does not clear it.
   `build.py` and the cheat file's maker refuse a build with a byte on either. `code.bin` starts at 0x8f69310 and the
   manifest's `ranges` name the four places; the cheat file writes each place in pieces of its own.
 
