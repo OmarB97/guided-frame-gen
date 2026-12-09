@@ -45,7 +45,7 @@ If you'd rather build the helper yourself, check out PS5Upload v12.6.46, apply t
 
 The unlocker makes the game run at 40 fps and switches the console's output to 120 Hz. I don't ship any part of it and don't change anything in it.
 
-I run v1.21, and these steps are for v1.21. Get it from [its own release page](https://github.com/HSgod/ps5-fpsunlocker-gta6/releases/tag/v1.21), not the newest one. Later releases (v1.30 and up, called ViceTuner since v2.0) have their own frame generation, and v2 keeps its settings under `/data/vicetuner/`. The current one, v2.1.1, puts its code in the same spot in the game's code as my cheat file, so don't use it with these files yet. I haven't run any of them with these files.
+I run v1.21, and these steps are for v1.21. Get it from [its own release page](https://github.com/HSgod/ps5-fpsunlocker-gta6/releases/tag/v1.21), not the newest one. Later releases (v1.30 and up, called ViceTuner since v2.0.0) have their own frame generation. Leave that off with this. The notes for ViceTuner are below the steps.
 
 1. Download the release `.elf` from its page and put it where your jailbreak looks for payloads, or keep it on the PC if you send payloads from there.
 2. Before its first start, write its settings file `/data/gtavi-unlockfps/fps.txt` over FTP. Mine has these values and every other key at 0.
@@ -68,6 +68,8 @@ I run v1.21, and these steps are for v1.21. Get it from [its own release page](h
 
 If the unlocker already ran since the console started, restart the console after you edit the file.
 
+ViceTuner v2.1.1 keeps its settings in `/data/vicetuner/config.txt` and its log in `/data/vicetuner/vicetuner.log`. Going by its source, the same values go there, plus `fg=0` and `lfc=0` so its own frame generation stays off. It doesn't use `daemon` anymore and always stays loaded. If it finds no `config.txt`, it takes over an old `/data/gtavi-unlockfps/fps.txt`. The cheat file keeps clear of the spots in the game's code where ViceTuner v2.0.0 to v2.1.1 put theirs. v2.1.1 switches the game to 120 fps in the pause menu and on the map. The data waits there and comes back when you play again. I haven't run ViceTuner with this yet.
+
 I ran VI-Patch's no vignette, skip intro logos, weather fix and no depth of field next to v1.0.2. I haven't checked its other options, and I haven't gone through any of them again with v2.0.
 
 Don't run this together with other payloads that patch the game's frame output, like the frame generation ones that run on the console itself (ps5-mvfg, LPZ-Framegen). I haven't tried any of them next to this.
@@ -84,7 +86,7 @@ I haven't tried letting the unlocker write the settings file itself on its first
 
 Leave every entry marked "leave on" as it is.
 
-Other cheat or patch files for GTA VI can stay, as long as none of them writes into the same code area ([known-limits.md](known-limits.md) has the addresses). The fps unlocker v1.21 doesn't.
+Other cheat or patch files for GTA VI can stay, as long as none of them writes into the same code area ([known-limits.md](known-limits.md) has the addresses). The fps unlocker doesn't, up to ViceTuner v2.1.1 with its own frame generation off.
 
 If you'd rather build the cheat file from source, the steps are in [`console/stub40/README.md`](../console/stub40/README.md) and [`console/cheat-file/README.md`](../console/cheat-file/README.md). You need clang, ld.lld, objdump and llvm-mc. The build compares your result with the published hashes, and it matches byte for byte with LLVM 23.1.2.
 
@@ -177,4 +179,4 @@ Another patch is holding the game's frame timing. The data switches itself off a
 
 ### The helper says "holds other bytes; nothing was written"
 
-Another patch already uses the memory this project needs. [known-limits.md](known-limits.md) has the addresses.
+Another patch already uses the memory this project needs. [known-limits.md](known-limits.md) has the addresses. If you run ViceTuner with the cheat file that came with v2.0, that's the reason: get the current cheat file.

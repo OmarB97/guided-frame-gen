@@ -22,7 +22,7 @@ That's the only setup it has run on.
 - A different capture card has to give Windows 1080p 120 Hz in P010 without touching the image. [capture-cards.md](capture-cards.md) says which cards should and shouldn't work and how to check yours in a minute.
 - The graphics card has to offer frame generation at 3X in Veyra. Veyra's other frame generation modes don't use the game's data.
 - It runs in HDR from the console to the TV, and HDR has to be on on the console. There's no SDR mode in v2.0. SDR is coming in v2.1.
-- Don't use an fps unlocker newer than v1.21 with this yet. The current one (ViceTuner v2.1.1) puts its code in the same spot in the game's code as my cheat file. I haven't run it or the releases in between.
+- I run the fps unlocker v1.21. Newer ones, up to ViceTuner v2.1.1, should be fine with their own frame generation and LFC off: going by their source, the cheat file keeps clear of every spot they write. ViceTuner v2.1.1 switches the game to 120 fps in the pause menu and on the map. The data waits while one of them is open and comes back by itself. I haven't run ViceTuner with this yet.
 
 ## What it costs
 
@@ -49,11 +49,11 @@ That's the only setup it has run on.
 
 Other frame-rate patches can't run next to this. That means the 40 FPS and 60 FPS lines in VI-Patch and similar patch files, and PS Patch System's 120 Hz output setting. If a patch holds the game's frame timing, the game drops to about 13 fps when the data comes on. The console side sees that, switches the data off for about ten seconds and tries again, and after the third time it leaves the data off until the game is restarted. A real stall below 16 fps for sixteen frames in a row looks the same to it.
 
-Don't run frame generation on the console itself (ps5-mvfg, LPZ-Framegen, the unlocker's own) at the same time. I haven't tried any of it next to this.
+Don't run frame generation on the console itself (ps5-mvfg, LPZ-Framegen, the unlocker's own frame generation or LFC) at the same time. I haven't tried any of it next to this.
 
-This project's code on the console sits in unused space in the game's executable, at 0x8f69310 to 0x8f694fe and 0x8f69570 to 0x8f6bfff (relative to the executable's base). A patch that writes there can't be used with it. If one already holds bytes there, the helper writes nothing, says "holds other bytes; nothing was written", and the data stays off. Two entries in the "GTA VI PS5 patches" file wrote into that space when I checked for v1.0.2, "No clothing" and "Mandy replaces Lucia". Their code goes to 0x8f69700 to 0x8f69b80, so leave those two off.
+This project's code on the console sits in unused space in the game's executable, at 0x8f69310 to 0x8f694ff, 0x8f69570 to 0x8f6a7ff and 0x8f6a9c0 to 0x8f6bfff (relative to the executable's base). A patch that writes there can't be used with it. If one already holds bytes there, the helper writes nothing, says "holds other bytes; nothing was written", and the data stays off. Two entries in the "GTA VI PS5 patches" file wrote into that space when I checked for v1.0.2, "No clothing" and "Mandy replaces Lucia". Their code goes to 0x8f69700 to 0x8f69b80, so leave those two off.
 
-The fps unlocker v1.21 puts its 111 bytes at 0x8f69500, in the gap between the two, so they don't touch. Keep 0x8f69500 free for it. If something else sits there, the unlocker finds no other place for its 120 Hz switch and the game stays at 60 Hz. The newer unlocker, ViceTuner v2.1.1, puts its code at 0x8f6a800 to 0x8f6a9b7, which is inside this project's space. I read that from its source and haven't run the two together.
+The two gaps are the fps unlocker's. Up to v1.32 it puts the 111 bytes of its 120 Hz switch at 0x8f69500. Since v2.0.0, as ViceTuner, it puts up to five pieces of code at 0x8f6a800 to 0x8f6a9b7, the 120 Hz switch among them. Keep both gaps free for it. If something else sits in its spot, it may find no other place for the 120 Hz switch, and then the game stays at 60 Hz. With its own frame generation or LFC on, ViceTuner needs more room and may take it anywhere from 0x8f69300 to 0x8f6bfff, so leave those off. The cheat file that came with v2.0 had code at 0x8f6a800 too, so that one can't be used with ViceTuner. All of this is read from the unlocker's source. I haven't run ViceTuner with this yet.
 
 ## Not tried
 

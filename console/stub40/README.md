@@ -15,7 +15,7 @@ It does not make the game run at 40 fps and does not switch the console to 120 H
 | `entry.c` | The whole sender: checks, setup, the flip-interval value, the GPU passes and the two flips queued before each game flip, the switch byte, the slow-frame watch, stop. Includes `setup.c`, `bind.c` and `dcb.c` from `../stub` and the unpacker `../packer/slot2_unlzma.h`. |
 | `layout.c` | Prints the offsets of the state's fields (used by the build and for reading status). |
 | `host_test.c` | Runs the sender's logic against mocks on your own machine. |
-| `stub.ld` | Places the code at its three places in the game. |
+| `stub.ld` | Places the code at its four places in the game. |
 | `build.py` | Builds the GPU programs (`../packer`), the code and the starting state, runs the host test, compares with the hashes below. |
 
 The hook is `../stub/hook.S`, the profile block is `../stub/profile.h`, and the numbers of the profile come from
@@ -75,10 +75,13 @@ What the sender holds:
   unpacked at setup by `../packer/slot2_unlzma.h`. The unpacker's tables (9,838 bytes) lie in the code pool from
   offset 0xa000, behind the pass packets, and are cleared after use. A bundle that does not unpack, or unpacks to
   other bytes than its CRC says, ends the setup with status 21.
-- Three functions sit in unused bytes below the entry (`stub.ld`): 495 bytes at 0x8f69310 and 159 at 0x8f69570. The
-  111 bytes at 0x8f69500 between them are the public fps unlocker's and are never written
-  (`../../docs/known-limits.md`). `code.bin` starts at 0x8f69310 and the manifest's `ranges` name the three places;
-  the cheat file writes each place in pieces of its own.
+- The code lies in four places in the unused bytes at the end of the game's code (`stub.ld`): 496 bytes at 0x8f69310
+  and 160 at 0x8f69570 below the entry, 4,592 from the entry at 0x8f69610, and 5,696 at 0x8f6a9c0. The two stretches
+  in between are the public fps unlocker's and are never written (`../../docs/known-limits.md`): 0x8f69500 to
+  0x8f69570, where it puts the 111 bytes of its 120 Hz hook up to its v1.32, and 0x8f6a800 to 0x8f6a9c0, where it
+  puts up to five pieces of code from v2.0.0 on (as ViceTuner, up to v2.1.1, with its own frame generation off).
+  `build.py` and the cheat file's maker refuse a build with a byte on either. `code.bin` starts at 0x8f69310 and the
+  manifest's `ranges` name the four places; the cheat file writes each place in pieces of its own.
 
 ## When it sets itself up
 
@@ -92,16 +95,21 @@ Only when all of this holds on a hooked frame; until then it writes nothing and 
 
 If the output mode stops being 120 Hz later, data stops and the game's interval is put back.
 
+If only the game's frame time changes, another patch is changing the frame rate: ViceTuner v2.1.1 sets 8,333 microseconds
+in the pause menu and on the map. Data then waits, and the game's interval is put back if the byte still reads as the
+sender's. Data comes back when the frame time is 25,000 or 33,333 microseconds again.
+
 ## The build
 
 | | Bytes | SHA-256 |
 |---|---:|---|
-| Code | 10,430 of 10,736 | `1667e84415e6b523df607bf69983a6da3ea7c920ee56d6e5c025c6c23d6c81f6` |
-| Starting state | 9,928 of 11,032 | `2044c6d604b72fa46c9bfbc8643d11a53b03bdf827a237cf48adf13e4b6eb072` |
-| Cheat file (`../cheat-file`) | 99,007 | `20823caaf65007105bd3cf2f4dd9766bbdbcb50309656121ae71e569723733d5` |
-| The same with the label 01.002.002 | 99,007 | `9abbdf03bb028f4861ced834863a630b4827b0499741fb9af23f359da15cd914` |
+| Code | 10,785 of 10,944 | `353b95d15ad57b3e471831b43566fbd53145679209fb2eb3031533a5f073cb47` |
+| Starting state | 9,928 of 11,032 | `84300da451d7028dbb008d3b205b02f4757f88997c2d0ec272110e858cf894cd` |
+| Cheat file (`../cheat-file`) | 97,673 | `9647940415291547775fcb1bf329a5d99dbd47658ba0ae8c3901dc810bd91045` |
+| The same with the label 01.002.002 | 97,673 | `c00e81f0c727c77035a1d930b1cfd09266e72af5341486dc2a8a0b70328638a6` |
 
-The code's bytes are counted from the entry up; `code.bin` also holds the two places below it.
+The code's bytes and room are those of the four places together. `code.bin` (11,397 bytes) runs from 0x8f69310 to the
+last byte used and holds zeros between the places; its hash is the one above.
 
 These bytes come from LLVM 23.1.2 (clang, ld.lld and llvm-mc 23.1.2). The packed bytes of the bundle come from the
 LZMA library of the Python that builds (liblzma 5.8.4 for these numbers); another version may pack to other bytes,
