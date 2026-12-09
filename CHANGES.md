@@ -8,6 +8,8 @@ Nothing else changed. The cheat files and the helper are the same files as in v2
 
 If you're staying on Veyra 2.2.4, the add-on from v2.0.1 still works there. It's on the [v2.0.1 release page](https://github.com/OmarB97/guided-frame-gen/releases/tag/v2.0.1).
 
+I play on the program that's in the new add-on, but I haven't copied the add-on over a fresh Veyra 2.2.5 download yet.
+
 ## v2.0.1
 
 Nothing new to see in this one. It's v2.0 made to work next to the newer fps unlocker, which is called ViceTuner now.
