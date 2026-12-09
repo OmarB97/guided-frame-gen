@@ -8,6 +8,10 @@ v2.0 uses the same cable for two more things. It sends the console's 4K frame in
 
 ## What goes down the cable
 
+<p align="center"><img src="../assets/how-it-works-light.png#gh-light-mode-only" alt="For every game frame the console sends three 1080p frames: one with the game's motion, depth and the HUD, and two that carry the 4K frame without the HUD. The PC builds the 4K frame, makes the frames in between and draws the HUD last."><img src="../assets/how-it-works-dark.png#gh-dark-mode-only" alt="For every game frame the console sends three 1080p frames: one with the game's motion, depth and the HUD, and two that carry the 4K frame without the HUD. The PC builds the 4K frame, makes the frames in between and draws the HUD last."></p>
+
+One real game frame, recorded off my capture card. The bottom row is put together from those three frames by a script, it isn't a screenshot of the PC app.
+
 In v2.0 the game runs at 40 fps and the console outputs 1080p at 120 Hz, so every game frame gets three refreshes. Without this project the console would show the same frame three times.
 
 ```

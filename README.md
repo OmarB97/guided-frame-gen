@@ -4,6 +4,10 @@ This takes GTA VI on a PS5 Pro from 40 fps (with the fps unlocker) to 4K 120 on 
 
 The game sends its own motion and depth data to a PC through the HDMI cable, and a patched [Veyra](https://github.com/Likely7/Veyra-NRVideo) uses that to make the extra frames. So the frames in between come from what the game is really doing instead of the PC guessing.
 
+<p align="center"><img src="assets/how-it-works-light.png#gh-light-mode-only" alt="For every game frame the console sends three 1080p frames: one with the game's motion, depth and the HUD, and two that carry the 4K frame without the HUD. The PC builds the 4K frame, makes the frames in between and draws the HUD last."><img src="assets/how-it-works-dark.png#gh-dark-mode-only" alt="For every game frame the console sends three 1080p frames: one with the game's motion, depth and the HUD, and two that carry the 4K frame without the HUD. The PC builds the 4K frame, makes the frames in between and draws the HUD last."></p>
+
+One real game frame, recorded off my capture card. The bottom row is put together from those three frames by a script, it isn't a screenshot of the PC app.
+
 ## What you need
 
 - A jailbroken PS5 Pro with [PS5Upload](https://github.com/phantomptr/ps5upload) and cheats already working. I'm on 13.60. Other firmware should be fine if PS5Upload's cheats run on it, I just haven't tried.
