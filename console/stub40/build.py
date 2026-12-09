@@ -86,8 +86,8 @@ PIECE_BANKS, DATA_BANKS, QUEUE_LIMIT, QUEUE_WAIT_MS = (
     c_number(name) for name in ('M40_PIECE_BANKS', 'M40_BANKS', 'M40_QUEUE_LIMIT', 'M40_QUEUE_WAIT_MS'))
 # The build this source is known by, made with LLVM 23.1.2 and the LZMA library of Python 3.14: SHA-256 of the
 # code file and of the state.
-PUBLISHED = {'code': '57395e3188e8bae36227e847beea02002072542aded2b481f5683ab7cb19c29a',
-             'state': '8c76f81f0ef4af429df7bc02ae00c792fd3611a358fd262b5548ff6691602834'}
+PUBLISHED = {'code': '353b95d15ad57b3e471831b43566fbd53145679209fb2eb3031533a5f073cb47',
+             'state': '84300da451d7028dbb008d3b205b02f4757f88997c2d0ec272110e858cf894cd'}
 # The GPU cache packets the sender puts before and after each program (the same words the game uses around its
 # own compute passes). The sender checks them before it sets anything up.
 PRE_PASS = struct.pack('<8I', 0xC0065800, 0, 0xFFFFFFFF, 0x00FFFFFF, 0, 0, 0x19, 0x0002C380)

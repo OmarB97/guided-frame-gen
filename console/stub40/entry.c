@@ -246,9 +246,15 @@ static int source_header(uint8_t*dst,const uint8_t*source){
     if(program||gpu){if(!program||(program&255u)||program>>8!=gpu)return 0;put64(dst+0x10,0);put32(dst+0x94,0);}
     return md_crc32(dst,M40_HEADER_BYTES)==0xcb990eecu;
 }
-static int frame_ok(const MdState*s,const MdFrame*f){const MdProfile*p=&s->profile;
-    return f->hz120&&f->handle&&f->handle==f->expected_handle&&f->screen_count==2&&f->second_output!=1
-        &&f->hdr_format==0x18&&(f->cadence==M40_FRAME_US||f->cadence==33333)&&p->data_count==2;}
+/* What a hooked frame says. 0: the video output is not the one this code works with; data ends until the game
+ * restarts. 1: the output is right, but the game's frame time is not that of 40 or 30 frames a second, so another
+ * patch is changing the frame rate just now (an fps unlocker that runs the pause menu at 120, say); data waits
+ * until the frame time is back. 2: good. */
+static int frame_state(const MdState*s,const MdFrame*f){const MdProfile*p=&s->profile;
+    if(!(f->hz120&&f->handle&&f->handle==f->expected_handle&&f->screen_count==2&&f->second_output!=1
+        &&f->hdr_format==0x18&&p->data_count==2))return 0;
+    return 1+(f->cadence==M40_FRAME_US||f->cadence==33333);}
+static int frame_ok(const MdState*s,const MdFrame*f){return frame_state(s,f)==2;}
 static uint8_t crc8n(uint32_t a,uint32_t b,uint32_t c,unsigned n){
     uint32_t w[3]={a,b,c};uint8_t crc=0;for(unsigned i=0;i<n;++i){uint8_t v=(uint8_t)(w[i/4]>>(24-8*(i%4)));
         for(unsigned bit=0;bit<8;++bit){uint8_t top=(uint8_t)((crc>>7)^((v>>(7-bit))&1u));crc=(uint8_t)(crc<<1);if(top)crc^=7;}}return crc;}
@@ -385,11 +391,13 @@ static int rate40(MdState*s,const MdFrame*f,int wanted){
     /* The game passes interval - 1 to the video library's flip rate on
      * every frame. The interval counts refreshes: 3 is 40 fps at 120 Hz,
      * 1 shows each game or data picture for one refresh. */
-    if(!frame_ok(s,f)||!f->setup_request){
+    int state=frame_state(s,f);
+    if(state!=2||!f->setup_request){
         if(d->since_flip>=2){
             if((d->rate_owned&&(seen==p->rate_run||seen==p->rate_game))||
                (d->game_owned&&seen==p->rate_game))*f->rate=d->rate_stock;
-            else if(seen!=d->rate_stock&&seen!=0xff){d->status=23;if(d->runtime)d->runtime->stop=1;}
+            /* While the frame time is another patch's (state 1), the interval is too: no stop for its value. */
+            else if(state!=1&&seen!=d->rate_stock&&seen!=0xff){d->status=23;if(d->runtime)d->runtime->stop=1;}
             /* The game owns its auto reset; do not turn 0xff into a forced
              * 40 fps interval when the output is no longer 120 Hz. */
             d->rate_owned=d->rate_previous=d->game_owned=0;
@@ -617,7 +625,8 @@ __attribute__((noinline)) static void tick40(MdState*s,const MdVideoApi*v,const 
     if(d->phase!=M40_READY)return;
     const uint8_t*mv=game_desc(f->base,M40_MV_SLOT),*z=game_desc(f->base,M40_Z_SLOT);
     int descriptors=mv&&z&&input_size_ok(mv,&s->profile)&&input_size_ok(z,&s->profile);
-    int good=frame_ok(s,f);if(!good){++d->mode_skips;d->runtime->stop=1;}if(!descriptors)++d->descriptor_skips;
+    int state=frame_state(s,f),good=state==2;if(!good){++d->mode_skips;if(!state)d->runtime->stop=1;}
+    if(!descriptors)++d->descriptor_skips;
     int allowed=watch_allows(d);
     int wanted=allowed&&f->setup_request&&f->run_request&&!d->runtime->stop&&good&&descriptors;
     if(rate40(s,f,wanted))group40(s,v,f,mv,z);

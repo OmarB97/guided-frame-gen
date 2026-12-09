@@ -272,6 +272,26 @@ static void rate_cases(void){
         assert(i<2?orate==1:(orate==3&&!o->d.rate_owned&&!o->d.game_owned));}
      tick40(o,&video,&of);assert(o->d.phase==M40_STOPPED&&unregister_calls==u0+1&&o->d.status==0&&orate==3);
      tick40(o,&video,&of);assert(o->d.phase==M40_STOPPED&&unregister_calls==u0+1);free(o);}
+    /* Another patch changes the game's frame time while data is on: an fps unlocker that runs the pause menu at
+     * 120 frames a second writes 8,333 there and 0xff to the interval, and 25,000 and 0xff when play is back.
+     * Data waits and nothing stops; data is back on the third hooked frame after the frame time is. */
+    {MdState *o=fresh();uint8_t orate=3;MdFrame of=frame(&orate,src,25000,1);of.base=fake_game(&o->profile);
+     o->d.groups=flip_calls/2;unsigned groups0=o->d.groups;
+     for(unsigned i=0;i<4;++i)tick40(o,&video,&of);                 /* setup, interval 1 twice, two groups */
+     assert(o->d.phase==M40_READY&&o->d.groups==groups0+2&&orate==1&&!o->d.mode_skips);
+     of.cadence=8333;orate=0xff;put64(dcb+0x10,(uintptr_t)commands);tick40(o,&video,&of);    /* the menu opens */
+     assert(!o->d.runtime->stop&&!o->d.status&&o->d.groups==groups0+2&&orate==0xff&&o->d.mode_skips==1);
+     orate=1;tick40(o,&video,&of);        /* the game has worked out 1; it reads as ours: the game's 3 goes back */
+     assert(orate==3&&!o->d.rate_owned&&!o->d.game_owned&&!o->d.runtime->stop&&!o->d.status);
+     orate=1;                             /* worked out again: now it is the other patch's and is left alone */
+     for(unsigned i=0;i<300;++i)tick40(o,&video,&of);
+     assert(o->d.phase==M40_READY&&orate==1&&!o->d.runtime->stop&&!o->d.status&&o->d.groups==groups0+2);
+     of.cadence=25000;orate=0xff;                                   /* play is back */
+     for(unsigned i=0;i<4;++i){put64(dcb+0x10,(uintptr_t)commands);tick40(o,&video,&of);}
+     assert(o->d.groups==groups0+4&&orate==1&&!o->d.since_flip&&!o->d.runtime->stop&&!o->d.status);
+     /* The video output itself changing is still the end of the data until the game restarts. */
+     of.hz120=0;put64(dcb+0x10,(uintptr_t)commands);tick40(o,&video,&of);
+     assert(o->d.runtime->stop&&o->d.groups==groups0+4);free(o);}
     for(unsigned i=0;i<nowned;++i)free(owned[i].p);
     free(s);nowned=shader_calls=register_calls=flip_calls=0;
 }
