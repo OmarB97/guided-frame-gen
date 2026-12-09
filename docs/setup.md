@@ -12,7 +12,7 @@ This is the long version of the steps on the front page. You do the install part
 - A 4K 120 Hz TV or monitor plugged into the PC. The console's HDMI cable goes to the capture card and nowhere else.
 - A network connection between the PC and the console. The PC has to reach the helper on port 9180.
 
-The base PS5, 60 Hz TVs and capture cards, a 30 fps mode for the Pro and SDR are planned for 2.1. If you're on 60 Hz right now, 1.0.2 still does 30 to 60 on a Pro.
+The base PS5, 60 Hz TVs and capture cards, a 30 fps base mode for the Pro and SDR are planned for v2.1. If you're on 60 Hz right now, v1.0.2 still does 30 to 60 on a Pro.
 
 ## 1. Console settings
 
@@ -26,7 +26,7 @@ Under Settings > System > HDMI, turn Enable HDCP off. The capture card gets no i
 
 Leave Resolution at 1080p while the data is on. The PC can't read the data at any other size.
 
-It runs in HDR all the way to the TV. There's no SDR mode in 2.0. SDR is coming in 2.1.
+It runs in HDR all the way to the TV. There's no SDR mode in v2.0. SDR is coming in v2.1.
 
 ## 2. The helper
 
@@ -68,7 +68,7 @@ I run v1.21, and these steps are for v1.21. Later releases (v1.30 and up, called
 
 If the unlocker already ran since the console started, restart the console after you edit the file.
 
-I ran VI-Patch's no vignette, skip intro logos, weather fix and no depth of field next to 1.0.2. I haven't checked its other options, and I haven't gone through any of them again with 2.0.
+I ran VI-Patch's no vignette, skip intro logos, weather fix and no depth of field next to v1.0.2. I haven't checked its other options, and I haven't gone through any of them again with v2.0.
 
 Don't run this together with other payloads that patch the game's frame output, like the frame generation ones that run on the console itself (ps5-mvfg, LPZ-Framegen). I haven't tried any of them next to this.
 
@@ -79,7 +79,7 @@ I haven't tried letting the unlocker write the settings file itself on its first
 1. Close the game. The helper reads cheat files when the game starts.
 2. Download the cheat file for your game version from the release page, `PPSA38500_01.002.001_motiondata_1080p120-40fps-pieces2-scene-value.json` or `PPSA38500_01.002.002_motiondata_1080p120-40fps-pieces2-scene-value.json`. A file only switches on for the version it names.
 3. Copy it to the console over FTP, into `/data/ps5upload/cheats/json/`. The name has to start with `PPSA38500_`. The rest of the name doesn't matter.
-4. Make sure it's the only file of this project in that folder. If you still have the 1.0.2 file there, delete it. Two of them write to the same places in the game.
+4. Make sure it's the only file of this project in that folder. If you still have the v1.0.2 file there, delete it. Two of them write to the same places in the game.
 5. In PS5Upload, open the game's cheats and switch "Motion data for Veyra" on. It ships off. You do this once and the helper remembers it.
 
 Leave every entry marked "leave on" as it is.

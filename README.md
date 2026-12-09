@@ -13,9 +13,9 @@ The game sends its own motion and depth data to a PC through the HDMI cable, and
 - A Windows PC with an RTX card that does DLSS frame gen at 3X
 - A 4K 120 Hz TV or monitor plugged into the PC. The console only plugs into the capture card.
 
-## What's new in 2.0
+## What's new in v2.0
 
-- It's real 4K now. 1.0 sent 1080p and upscaled it on the PC. In 2.0 each game frame brings half of the console's real 4K pixels, the next one brings the other half, and the PC builds the full 4K frame from this half and the one before.
+- It's real 4K now. v1.0 sent 1080p and upscaled it on the PC. In v2.0 each game frame brings half of the console's real 4K pixels, the next one brings the other half, and the PC builds the full 4K frame from this half and the one before.
 - The HUD is sent separately and drawn on top at the end, so the mini-map and text stay put instead of getting dragged around with the scene.
 - Fast camera pans don't get brighter anymore.
 - It stays full screen when another monitor disconnects or the TV drops out for a second.
@@ -43,9 +43,9 @@ The exact commands and settings are in [docs/setup.md](docs/setup.md).
 
 The rest is in [docs/known-limits.md](docs/known-limits.md).
 
-## Coming in 2.1
+## Coming in v2.1
 
-A 30 fps mode for the Pro and the base PS5, 60 Hz capture cards and screens, and SDR. 2.0 is HDR only. If you want 30 fps or you're on 60 Hz right now, 1.0.2 still does 30 to 60 on a Pro.
+A 30 fps base mode (30 is what the game itself runs at, not the output frame rate) for the Pro and the base PS5, 60 Hz capture cards and screens, and SDR. v2.0 is HDR only. If you want a 30 fps base or you're on 60 Hz right now, v1.0.2 still does 30 to 60 on a Pro.
 
 ## About
 

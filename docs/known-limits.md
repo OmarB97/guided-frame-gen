@@ -15,13 +15,13 @@ That's the only setup it has run on.
 
 ## If your setup is different
 
-- 2.0 doesn't cover the base PS5, 60 Hz TVs and capture cards, a Pro at 30 fps, or SDR. That's planned for 2.1. If you're on 60 Hz right now, 1.0.2 still does 30 to 60 on a Pro.
+- v2.0 doesn't cover the base PS5, 60 Hz TVs and capture cards, a Pro at a 30 fps base, or SDR. That's planned for v2.1. If you're on 60 Hz right now, v1.0.2 still does 30 to 60 on a Pro.
 - I haven't looked at a base PS5 at all. The console side only switches on when the game's motion and depth buffers are 2560x1440, which is what they are on my Pro.
 - Game version 01.002.002 works, it's the one I play on. There's a cheat file for 01.002.001 too, but that one hasn't run on a console yet. On any other version nothing switches on and the game runs as normal. A game update with new code needs new addresses from me.
 - Other firmware should be fine if PS5Upload's cheats run on it. Nothing here is knowingly tied to 13.60, I just haven't tried.
 - A different capture card has to give Windows 1080p 120 Hz in P010 without touching the image. [capture-cards.md](capture-cards.md) says which cards should and shouldn't work and how to check yours in a minute.
 - The graphics card has to offer frame generation at 3X in Veyra. Veyra's other frame generation modes don't use the game's data.
-- It runs in HDR from the console to the TV, and HDR has to be on on the console. There's no SDR mode in 2.0. SDR is coming in 2.1.
+- It runs in HDR from the console to the TV, and HDR has to be on on the console. There's no SDR mode in v2.0. SDR is coming in v2.1.
 - A newer fps unlocker than v1.21 (v1.30 and up, now called ViceTuner) is untried. If you use one, leave its own frame generation off.
 
 ## What it costs
@@ -36,14 +36,14 @@ That's the only setup it has run on.
 - The console's Resolution has to be 1080p and has to stay there while the data is on. At any other size the PC can't read the data. Set the resolution back and restart Veyra.
 - HDCP has to be off for the capture card, and some apps on the console won't run like that.
 - The game's render size has to stay at its default, which is `res_pct=0` in the unlocker's settings. At another size the data stays off.
-- The pause menu and the full-screen map don't use the separate HUD. They're too big to send next to the motion data, so those screens go through frame generation with the interface in the frame, like everything did in 1.0.2.
+- The pause menu and the full-screen map don't use the separate HUD. They're too big to send next to the motion data, so those screens go through frame generation with the interface in the frame, like everything did in v1.0.2.
 - Behind the map and the pause menu the game's motion data stops changing. The PC uses Veyra's own motion estimate there.
 - If the capture image is lost while the data is on, for example because the console goes to rest mode, the screen keeps the last frame until the image is back.
 - Don't install a Veyra update over the add-on. Veyra looks for one at every start and tells you when there is one. An update puts stock Veyra back, and stock Veyra never asks the console for the data.
 - The add-on is unofficial. Veyra's author has nothing to do with it, so don't take problems with it to him.
 - If the PS5Upload app says the helper is out of date, don't press "Update helper". That swaps it for the stock helper, which this project doesn't work with.
 - This game version hangs on "Close Game" and ends with the console's message that there was a problem closing the game. The game still closes. `close_fix=1` in the unlocker's settings fixes that, and the settings in [setup.md](setup.md) have it on.
-- On my console, new Remote Play sessions were refused for the rest of a boot once the unlocker had been started. I saw that with 1.0.2 and haven't looked at it again with 2.0.
+- On my console, new Remote Play sessions were refused for the rest of a boot once the unlocker had been started. I saw that with v1.0.2 and haven't looked at it again with v2.0.
 
 ## Other patches for the game
 
@@ -51,7 +51,7 @@ Other frame-rate patches can't run next to this. That means the 40 FPS and 60 FP
 
 Don't run frame generation on the console itself (ps5-mvfg, LPZ-Framegen, the unlocker's own) at the same time. I haven't tried any of it next to this.
 
-This project's code on the console sits in unused space in the game's executable, at 0x8f69310 to 0x8f694fe and 0x8f69570 to 0x8f6bfff (relative to the executable's base). A patch that writes there can't be used with it. If one already holds bytes there, the helper writes nothing, says "holds other bytes; nothing was written", and the data stays off. Two entries in the "GTA VI PS5 patches" file wrote into that space when I checked for 1.0.2, "No clothing" and "Mandy replaces Lucia". Their code goes to 0x8f69700 to 0x8f69b80, so leave those two off.
+This project's code on the console sits in unused space in the game's executable, at 0x8f69310 to 0x8f694fe and 0x8f69570 to 0x8f6bfff (relative to the executable's base). A patch that writes there can't be used with it. If one already holds bytes there, the helper writes nothing, says "holds other bytes; nothing was written", and the data stays off. Two entries in the "GTA VI PS5 patches" file wrote into that space when I checked for v1.0.2, "No clothing" and "Mandy replaces Lucia". Their code goes to 0x8f69700 to 0x8f69b80, so leave those two off.
 
 The fps unlocker v1.21 puts its 111 bytes at 0x8f69500, in the gap between the two, so they don't touch. Keep 0x8f69500 free for it. If something else sits there, the unlocker finds no other place for its 120 Hz switch and the game stays at 60 Hz.
 

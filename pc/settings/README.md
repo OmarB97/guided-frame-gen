@@ -4,7 +4,7 @@
 
 Copy two files next to `veyra_qml_ui.exe`.
 
-- `120hz/extguide.ini`: the 120 Hz setup of 2.0 (console output 1080p at 120 Hz, game at 40 fps, one data picture
+- `120hz/extguide.ini`: the 120 Hz setup of v2.0 (console output 1080p at 120 Hz, game at 40 fps, one data picture
   and two pick pictures per game frame, the HUD as its own layer).
 - `extguide-heartbeat.cfg`: replace `CONSOLE-ADDRESS` with your console's address on your network. The port and
   path are those of the patched PS5Upload helper.

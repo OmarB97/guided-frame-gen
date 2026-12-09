@@ -12,13 +12,13 @@ If you just want to play, you don't need anything in this folder. [docs/setup.md
 | `settings/` | The two settings files the patched program reads, and a page that says what every key does. |
 | `reference/` | The codec for the motion detail as a single C++ header. It's the same file the patch adds to Veyra. |
 | `tests/` | Test programs and recorded traces, with one script that builds and runs them. No capture card needed. |
-| `tools/` | A program from 1.0.2 that replays a raw capture through the reader. I haven't run it against 2.0. |
+| `tools/` | A program from v1.0.2 that replays a raw capture through the reader. I haven't run it against v2.0. |
 
 ## What the patch changes
 
 It touches 81 files, 58 new and 23 changed, and adds about 17,800 lines.
 
-- Readers for the data frames, both the 2.0 layout and the older ones from 1.0.2.
+- Readers for the data frames, both the v2.0 layout and the older ones from v1.0.2.
 - The step that builds the 4K frame from the two frames the console sends per game frame.
 - The HUD as its own layer, drawn last on every output frame, with a blend for the generated frames.
 - A setting for the anti-flicker step so fast camera pans don't get brighter (`flickerreach`).
@@ -38,7 +38,7 @@ git checkout v2.2.4
 git apply --index <this repository>/pc/veyra-patches/0001-game-motion-data-for-frame-generation.patch
 ```
 
-Build the target `veyra_qml_ui` in a Release configuration. For the 4K upscaler (RTX Video Super Resolution), give CMake the folder with the CUDA driver headers as `-DVEYRA_CUDA_DRIVER_INCLUDE_DIR=<folder with cuda.h>`. 2.0 needs that upscaler, because the 4K frame is only built when it's on.
+Build the target `veyra_qml_ui` in a Release configuration. For the 4K upscaler (RTX Video Super Resolution), give CMake the folder with the CUDA driver headers as `-DVEYRA_CUDA_DRIVER_INCLUDE_DIR=<folder with cuda.h>`. v2.0 needs that upscaler, because the 4K frame is only built when it's on.
 
 The build makes about 40 more compiled shaders than stock Veyra. They have to end up in the program's `shaders` folder, and the changed `qml/Veyra/Main.qml` has to be the one next to the program.
 
@@ -54,7 +54,7 @@ python pc/tests/run_receiver_tests.py <patched veyra folder>
 
 That builds and runs 19 programs and 6 traces, or 23 programs with `--p010` if your Python has NumPy. More in [tests/README.md](tests/README.md).
 
-The patched Veyra folder has its own tests for the 2.0 parts in `tools/extguide/mac/`: `run_egs5.sh`, `run_hud.sh`, `run_hud_settings.sh`, `run_hud_stage.sh` and `run_catch.sh`. They need a POSIX shell and clang++ or g++.
+The patched Veyra folder has its own tests for the v2.0 parts in `tools/extguide/mac/`: `run_egs5.sh`, `run_hud.sh`, `run_hud_settings.sh`, `run_hud_stage.sh` and `run_catch.sh`. They need a POSIX shell and clang++ or g++.
 
 ## Settings
 

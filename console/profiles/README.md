@@ -23,7 +23,7 @@ The ids without a size (`standard...`) are 1440p. A cheat file's title names its
 The game at 40 fps on a 120 Hz output, with the public fps unlocker giving it both
 ([setup](../../docs/setup.md)). The PC generates two frames per game frame: 120 pictures a second.
 
-The build of release 1.0.2, which sent two data pictures per game frame, ran in play on a PS5 Pro on 1 Dec 2026 for
+The build of release v1.0.2, which sent two data pictures per game frame, ran in play on a PS5 Pro on 1 Dec 2026 for
 more than four hours, with the public fps unlocker v1.21:
 full detail on every picture in play, no error status (`docs/known-limits.md`). The build before it, which sends in
 the same order (base, detail, then the game picture), had the data on its own game picture in 13 of 13 moving pairs

@@ -108,7 +108,7 @@ LZMA library of the Python that builds (liblzma 5.8.4 for these numbers); anothe
 and the build then has other hashes, with the same programs inside. `build.py` stops when the hashes differ;
 `python3 build.py --any` keeps such a build.
 
-The build of release 1.0.2 sent the two data pictures only (code `44d4633a...`, state `053470ab...`). It ran on a
+The build of release v1.0.2 sent the two data pictures only (code `44d4633a...`, state `053470ab...`). It ran on a
 PS5 Pro on 1 Dec 2026, in play for more than four hours, with the public fps unlocker v1.21. This tree no longer
 builds it.
 

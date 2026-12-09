@@ -1,6 +1,6 @@
 # Data format
 
-This is what the console puts on the cable in 2.0 and what a receiver has to read to use it. It's header version 5 with the `EGS5` packet. The formats 1.0.2 used (header versions 2 and 4, the `EGS4` packet) are in the 1.0.2 copy of this page.
+This is what the console puts on the cable in v2.0 and what a receiver has to read to use it. It's header version 5 with the `EGS5` packet. The formats v1.0.2 used (header versions 2 and 4, the `EGS4` packet) are in the v1.0.2 copy of this page.
 
 The reference codec is in `pc/reference/include/veyra/pipeline/ExtGuideSecondSlot.h` (`encodeHeaderV5`, `decodeHeaderV5`, `encodeFrame5`, `decodeFrame5`). The HUD records have a plain Python reference decoder, `console/packer/hud_ref.py`.
 
@@ -52,7 +52,7 @@ Captured as 10-bit limited-range video (P010), byte `b` arrives near luma code `
 
 96 pixels, black or white, most significant bit first.
 
-| Bits | Field | Value in 2.0 |
+| Bits | Field | Value in v2.0 |
 |---:|---|---|
 | 8 | magic | 0xD7 |
 | 4 | version | 5 |
@@ -136,7 +136,7 @@ The check is a 32-bit sum over the record's 32-bit words with the check field co
 
 ### Fine record
 
-The fine record refines the tile's coarse motion and depth to one sample for every 1.33 pixels of the game's buffers. It's the 1.0.2 tile record, byte for byte.
+The fine record refines the tile's coarse motion and depth to one sample for every 1.33 pixels of the game's buffers. It's the v1.0.2 tile record, byte for byte.
 
 A cell has four sites on a 1920x1080 lattice. Site 0 is at the cell's own position, site 1 one step right and down, site 2 one step right, site 3 one step down. Site (X, Y) of that lattice reads the game's buffers at `((X * 174763) >> 17, (Y * 174763) >> 17)`.
 
@@ -243,7 +243,7 @@ The PC app sends the console's helper a heartbeat once a second while it can rea
 | Value | What the console sends |
 |---:|---|
 | 0 | its own image, no data |
-| 1 to 6 | earlier test layouts, not part of 2.0 and not described here |
+| 1 to 6 | earlier test layouts, not part of v2.0 and not described here |
 | 7, 8 | D, A, B without HUD records (color option 0, 1) |
 | 9, 10 | D, A, B with HUD records. The HUD is still in A and B. |
 | 11, 12 | D, A, B with HUD records, and A and B without the HUD |

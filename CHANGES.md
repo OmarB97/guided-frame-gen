@@ -1,26 +1,26 @@
 # Changes
 
-## 2.0
+## v2.0
 
-2.0 only covers one setup, a PS5 Pro running the game at 40 fps into a 4K 120 Hz screen on the PC.
+v2.0 only covers one setup, a PS5 Pro running the game at 40 fps into a 4K 120 Hz screen on the PC.
 
-If you use 1.0.2 at 60 Hz, stay on it for now. 60 Hz screens and capture cards, the base PS5, a 30 fps mode for the Pro and SDR are planned for 2.1.
+If you use v1.0.2 at 60 Hz, stay on it for now. 60 Hz screens and capture cards, the base PS5, a 30 fps base mode for the Pro and SDR are planned for v2.1.
 
 ### What you'll notice
 
-- It's real 4K now. 1.0.2 sent a 1080p frame and upscaled it on the PC. 2.0 sends half of the console's 4K pixels with every game frame, and the PC builds the 4K frame from those and the frame before.
+- It's real 4K now. v1.0.2 sent a 1080p frame and upscaled it on the PC. v2.0 sends half of the console's 4K pixels with every game frame, and the PC builds the 4K frame from those and the frame before.
 - The HUD is sent separately and drawn on top at the end, so the mini-map and text stay put instead of getting dragged around with the scene.
 - On the frames in between, the HUD is a blend of the one before and the one after, so the mini-map updates as often as the scene instead of 40 times a second.
 - Fast camera pans don't get brighter anymore.
 - Veyra stays full screen when another monitor disconnects, and goes back to full screen by itself if the TV drops out for a moment.
 
-### What changes in your setup if you're coming from 1.0.2
+### What changes in your setup if you're coming from v1.0.2
 
-- You don't build the helper anymore. A ready-built one, `ps5upload.elf`, is on the release page. It's still PS5Upload v12.6.46, with nine patches now where 1.0.2 had five, so swap the old one out.
-- You don't build Veyra anymore, unless you want to. Download Veyra 2.2.4 and copy the add-on from the release page over it. It's unofficial and Veyra's author has nothing to do with it. The source is one patch against Veyra `v2.2.4` (1.0.2 was a patch against `v2.2.2`).
-- There's a new cheat file. Delete the 1.0.2 one from the console before you copy the new one, because two of them write to the same places in the game. There are files for game versions 01.002.001 and 01.002.002.
+- You don't build the helper anymore. A ready-built one, `ps5upload.elf`, is on the release page. It's still PS5Upload v12.6.46, with nine patches now where v1.0.2 had five, so swap the old one out.
+- You don't build Veyra anymore, unless you want to. Download Veyra 2.2.4 and copy the add-on from the release page over it. It's unofficial and Veyra's author has nothing to do with it. The source is one patch against Veyra `v2.2.4` (v1.0.2 was a patch against `v2.2.2`).
+- There's a new cheat file. Delete the v1.0.2 one from the console before you copy the new one, because two of them write to the same places in the game. There are files for game versions 01.002.001 and 01.002.002.
 - "Motion data for Veyra" is still the one switch, and it still ships off.
-- The settings files on the PC are new. `extguide.ini` and `extguide-heartbeat.cfg` come with the 2.0 add-on, so put your console's address in again.
+- The settings files on the PC are new. `extguide.ini` and `extguide-heartbeat.cfg` come with the v2.0 add-on, so put your console's address in again.
 - On an Elgato 4K X, set Input range to Limited.
 - If you ran the 40 fps profile, the fps unlocker and its settings stay as they are. I'm still on v1.21 and haven't run the newer releases with this.
 
@@ -32,20 +32,20 @@ The steps are in [docs/setup.md](docs/setup.md).
 - The data has a new format, header version 5 with packet `EGS5`. It packs the motion and depth without loss, adds finer motion where there's room, and carries the HUD. [docs/data-format.md](docs/data-format.md) has all of it.
 - The console only sends the new layout while the PC asks for it. The PC now tells the console which layout it wants, and the four new helper patches are for that.
 - For every game frame the console counts the pixels where the PC's HUD would come out different from the game's own frame, and sends the count along. Over a limit, the PC asks for frames with the HUD left in until the count is back down.
-- The pause menu and the full-screen map are still sent with the interface in the frame, as in 1.0.2.
+- The pause menu and the full-screen map are still sent with the interface in the frame, as in v1.0.2.
 
 ### What it ran on
 
 It ran on a PS5 Pro on firmware 13.60, GTA VI 01.002.002, fps unlocker v1.21, an Elgato 4K X and an RTX 5090. What it costs and what hasn't been tried is in [docs/known-limits.md](docs/known-limits.md).
 
-## 1.0 to 1.0.2
+## v1.0 to v1.0.2
 
 Generated from this tree. First what each version changed, then one line per change: each hunk of a
 patch against an upstream project, and each new file of ours.
 
 ## Versions
 
-- **1.0.2** (3 Dec 2026). The PC program only; the console files are the same as in 1.0. Played on 3 Dec 2026 and
+- **v1.0.2** (3 Dec 2026). The PC program only; the console files are the same as in v1.0. Played on 3 Dec 2026 and
   judged working well by the person playing; the figures so far cover its first 3 minutes (`pc/README.md`).
   - Screen items stand still anywhere on the screen. The screen-text search now covers the whole picture, on a
     thread of its own, and where it has confirmed a standing item (seen in 5 game pictures, on an edge or a flat
@@ -53,7 +53,7 @@ patch against an upstream project, and each new file of ours.
     item along with the scene. New setting `uizero` in `extguide.ini` (0 by default; the shipped 40 fps settings
     file sets 1). The subtitle band keeps its protection either way. Tests: `pc/tests/test_ui_mask_worker.cpp`,
     `pc/tests/test_ui_zero.cpp`, and new cases in `pc/tests/test_ui_mask.cpp`.
-- **1.0.1** (2 Dec 2026). The PC program only; the console files are the same as in 1.0. Played for 90 minutes
+- **v1.0.1** (2 Dec 2026). The PC program only; the console files are the same as in v1.0. Played for 90 minutes
   on 2 Dec 2026 and judged good by the person playing; no single change was checked on screen with a recording.
   - Standing still is no longer taken for a paused game. With the camera at rest (the phone out, a wardrobe
     menu), frame generation could get the game's data for one picture and its own estimate for the next, which
@@ -63,7 +63,7 @@ patch against an upstream project, and each new file of ours.
     for one more refresh; in the one case caught on the cable, the game picture after it then went out without
     data. Such pictures came about every 8 or 17 seconds, a single flash each. Tests: new cases in
     `pc/tests/test_forty_delivery.cpp` and the recorded trace `pc/tests/traces/detail-shown-twice.trace`. In
-    a 90-minute play of 1.0.1 there were none while the game held a full 40 pictures a second.
+    a 90-minute play of v1.0.1 there were none while the game held a full 40 pictures a second.
   - Frame generation starts over where the game's data comes back. When the data returns after pictures without
     it (leaving a menu or the map), both in-between pictures of that pair came out with the previous picture
     shrunk toward one point. That pair now gets no in-between pictures and frame generation starts over from it;
@@ -94,7 +94,7 @@ patch against an upstream project, and each new file of ours.
     behind. Only against the sky: a wire in front of another object can still break up. New setting `thin` in
     `extguide.ini` (20 by default, 0 = off). Measured in an offline replay of captured drives. Test:
     `pc/tests/test_thin_objects.cpp`.
-- **1.0** (1 Dec 2026). First release.
+- **v1.0** (1 Dec 2026). First release.
 
 ## Against PS5Upload v12.6.46 (`helper-patches/`)
 

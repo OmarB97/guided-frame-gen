@@ -4,16 +4,16 @@
 
 Frame generation makes extra frames between the ones a game renders. On a capture it has to work out how things moved from the finished frames alone. The game already knows the motion and the depth of everything it draws, so this project takes those out of GTA VI on the console, sends them to a PC through the HDMI cable, and a patched [Veyra](https://github.com/Likely7/Veyra-NRVideo) hands them to DLSS frame generation.
 
-2.0 uses the same cable for two more things. It sends the console's 4K frame instead of a 1080p one, and it sends the HUD separately from the scene.
+v2.0 uses the same cable for two more things. It sends the console's 4K frame instead of a 1080p one, and it sends the HUD separately from the scene.
 
 ## What goes down the cable
 
-In 2.0 the game runs at 40 fps and the console outputs 1080p at 120 Hz, so every game frame gets three refreshes. Without this project the console would show the same frame three times.
+In v2.0 the game runs at 40 fps and the console outputs 1080p at 120 Hz, so every game frame gets three refreshes. Without this project the console would show the same frame three times.
 
 ```
  game alone:   F7   F7   F7   F8   F8   F8   ...
- 1.0.2:        M7   M7   F7   M8   M8   F8   ...     M = motion and depth, in two parts (its 40 fps profile)
- 2.0:          D7   A7   B7   D8   A8   B8   ...     D = data, A and B = the 4K frame
+ v1.0.2:       M7   M7   F7   M8   M8   F8   ...     M = motion and depth, in two parts (its 40 fps profile)
+ v2.0:         D7   A7   B7   D8   A8   B8   ...     D = data, A and B = the 4K frame
 ```
 
 D is a gray 1080p frame that carries the motion, the depth and the HUD as bytes. A and B are 1080p frames that each hold one pixel out of every 2x2 block of the console's 3840x2160 frame. The two pixels sit on a diagonal, and the next game frame carries the other diagonal. So each game frame brings half of the 4K pixels and two game frames in a row bring all of them.
@@ -69,13 +69,13 @@ The PC keeps the HUD as one 3840x2160 layer and updates it from every D. The 4K 
 
 A generated frame gets a mix of the HUD layer from the game frame before and the current one, weighted by where the generated frame sits between them (1/3 and 2/3 at 3X). That way a turning mini-map moves as often as the scene does.
 
-1.0.1 and 1.0.2 had rules that looked for text and HUD items in the frame and kept frame generation from dragging them along. Those rules are off while the HUD comes as its own layer.
+v1.0.1 and v1.0.2 had rules that looked for text and HUD items in the frame and kept frame generation from dragging them along. Those rules are off while the HUD comes as its own layer.
 
 ## Menus, the map and the pause screen
 
 A full-screen interface is too big to send as a separate HUD next to the motion data. The console then sends no HUD data, marks the frame as "all interface" and leaves the interface in A and B. The pause menu and the full-screen map always go this way.
 
-The PC treats those frames the way 1.0.2 treated every frame. They go through frame generation with the interface in them, and the older text and HUD rules are back on for them.
+The PC treats those frames the way v1.0.2 treated every frame. They go through frame generation with the interface in them, and the older text and HUD rules are back on for them.
 
 For every game frame the console counts the HUD pixels where the PC's blend would land more than 4 steps of the 10-bit scale away from the game's own finished pixel, and sends the count along. If the count for a game frame goes over the limit, or a frame is marked "all interface", the PC asks the console for frames with the HUD left in. It goes back to the HUD layer after a run of game frames at or under the limit. The settings file sets both numbers. The defaults are 6,000 pixels and 240 game frames, which is six seconds.
 
@@ -98,7 +98,7 @@ On a screen that shows every frame the console sends, D shows up as a flash once
 
 - There are two switches, `setup` and `run`. Both are single bytes that only the helper writes.
 - While the PC app is capturing and can read the data, it sends the console's helper a short message once a second, the heartbeat. `run` is on only while heartbeats arrive. The helper switches it off three seconds after the last one. A crash, a closed app, a PC restart or a pulled network cable all end with the data off within three seconds.
-- The heartbeat also says which layout the PC wants. The console sends the 2.0 layout only while the PC asks for it.
+- The heartbeat also says which layout the PC wants. The console sends the v2.0 layout only while the PC asks for it.
 - The `run` switch shows up in PS5Upload as "Motion data for Veyra". The cheat file ships it off. You switch it on once and it's remembered. Switching it off is a hard off that no heartbeat can undo.
 - The hook can't be switched on before the code it jumps into is in place, and that code can't be removed while the hook is on.
 - Three read-only checks must hold for two seconds before `setup` goes on. The motion buffer and the depth buffer have to be 2560x1440 buffers of the expected kind, and the game's video setup has to have the expected values. In any other state nothing is switched on.
