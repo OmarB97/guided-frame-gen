@@ -16,7 +16,7 @@ One real game frame, recorded off my capture card. The bottom row is put togethe
 
 - A jailbroken PS5 Pro with [PS5Upload](https://github.com/phantomptr/ps5upload) and cheats already working. I'm on 13.60. Other firmware should be fine if PS5Upload's cheats run on it, I just haven't tried.
 - GTA VI 01.002.001 or 01.002.002. I play on 01.002.002.
-- The fps unlocker. I run [v1.21](https://github.com/HSgod/ps5-fpsunlocker-gta6/releases/tag/v1.21). Newer ones are called ViceTuner. My cheat file keeps clear of the spots in the game's code where they put theirs, up to v2.1.1 with ViceTuner's own frame generation off. I haven't run ViceTuner with this yet.
+- The fps unlocker. I run [v1.21](https://github.com/HSgod/ps5-fpsunlocker-gta6/releases/tag/v1.21). Newer ones are called ViceTuner. My cheat file keeps clear of the spots in the game's code where they put theirs, up to v2.1.1 with ViceTuner's own frame generation and LFC off. I haven't run ViceTuner with this yet.
 - A capture card that does 1080p 120 Hz in 10-bit HDR. I use an Elgato 4K X, and the Elgato 4K Pro lists the same mode. Got a different one? [Here's how to tell in a minute](docs/capture-cards.md).
 - A Windows PC with an RTX card that does DLSS frame gen at 3X
 - A 4K 120 Hz TV or monitor plugged into the PC. The console only plugs into the capture card.

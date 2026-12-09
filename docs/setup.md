@@ -86,7 +86,7 @@ I haven't tried letting the unlocker write the settings file itself on its first
 
 Leave every entry marked "leave on" as it is.
 
-Other cheat or patch files for GTA VI can stay, as long as none of them writes into the same code area ([known-limits.md](known-limits.md) has the addresses). The fps unlocker doesn't, up to ViceTuner v2.1.1 with its own frame generation off.
+Other cheat or patch files for GTA VI can stay, as long as none of them writes into the same code area ([known-limits.md](known-limits.md) has the addresses). The fps unlocker doesn't, up to ViceTuner v2.1.1 with its own frame generation and LFC off.
 
 If you'd rather build the cheat file from source, the steps are in [`console/stub40/README.md`](../console/stub40/README.md) and [`console/cheat-file/README.md`](../console/cheat-file/README.md). You need clang, ld.lld, objdump and llvm-mc. The build compares your result with the published hashes, and it matches byte for byte with LLVM 23.1.2.
 
