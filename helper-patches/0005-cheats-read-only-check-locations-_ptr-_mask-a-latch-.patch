@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: quietsilicon <363630944+quietsilicon@users.noreply.github.com>
+From: OmarB97 <21279036+OmarB97@users.noreply.github.com>
 Date: Fri, 27 Nov 2026 00:00:00 +0000
-Subject: [PATCH 5/5] cheats: read-only check locations ("_ptr", "_mask"); a
+Subject: [PATCH 5/9] cheats: read-only check locations ("_ptr", "_mask"); a
  latch waits until its checks have held for 2 s
 
 ---
@@ -11,7 +11,7 @@ Subject: [PATCH 5/5] cheats: read-only check locations ("_ptr", "_mask"); a
  3 files changed, 185 insertions(+), 3 deletions(-)
 
 diff --git a/payload/include/cheats_daily.h b/payload/include/cheats_daily.h
-index ebc66e6a..47140087 100644
+index ebc66e6..4714008 100644
 --- a/payload/include/cheats_daily.h
 +++ b/payload/include/cheats_daily.h
 @@ -20,7 +20,13 @@
@@ -82,7 +82,7 @@ index ebc66e6a..47140087 100644
  #define CD_BEAT_MS_DEFAULT 3000u
  #define CD_BEAT_MS_MIN     1000u
 diff --git a/payload/src/cheats.c b/payload/src/cheats.c
-index 4e5f84cf..63c840a5 100644
+index 4e5f84c..63c840a 100644
 --- a/payload/src/cheats.c
 +++ b/payload/src/cheats.c
 @@ -647,6 +647,8 @@ typedef struct {
@@ -305,7 +305,7 @@ index 4e5f84cf..63c840a5 100644
              /* Going on: the version lock and "_requires" (apply_mod_locked) still decide. */
              char err[192] = "";
 diff --git a/payload/tests/cheats_daily_selftest.c b/payload/tests/cheats_daily_selftest.c
-index 6b2d863c..34cb0cd7 100644
+index 60f8dbc..a224341 100644
 --- a/payload/tests/cheats_daily_selftest.c
 +++ b/payload/tests/cheats_daily_selftest.c
 @@ -97,12 +97,40 @@ static void test_heartbeat(void) {
@@ -349,6 +349,3 @@ index 6b2d863c..34cb0cd7 100644
      if (failures) {
          fprintf(stderr, "cheats_daily_selftest: %d failure(s)\n", failures);
          return 1;
--- 
-2.54.0 (Apple Git-157)
-

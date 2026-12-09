@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 /* gtavi-unlocker-trigger.c -- starts the GTA VI unlocker when GTA VI is launched.
  *
  * HyperHEN starts this payload after boot (auto-start marker). It holds no port and touches no game until GTA VI

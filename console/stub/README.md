@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- SPDX-FileCopyrightText: Copyright 2026 quietsilicon -->
+<!-- SPDX-FileCopyrightText: Copyright 2026 OmarB97 -->
 # Console stub
 
 The code that runs inside GTA VI 01.002.001. Freestanding C and a few lines of assembly; no SDK headers.
@@ -68,7 +68,7 @@ An earlier build of this stub has been in use on a PS5 Pro since 28 Nov 2026 (pr
   descriptors and the frame counter) when the game records the frame; the GPU reads it when it runs the frame's
   pass, which can be two frames later. With one block per data picture the stub could overwrite a block before the
   GPU had read it, and that data picture carried the counter of a later frame. Each data picture now has three
-  blocks, used in turn. A block is 256 bytes of memory the stub already had. Found by review; the fault itself was
+  blocks, used in turn. A block is 256 bytes of memory the stub already had. Found by reading the code; the fault itself was
   never identified in a capture.
 
 `out/manifest.json` lists the build ID, addresses, state field offsets, profile numbers and phase values.

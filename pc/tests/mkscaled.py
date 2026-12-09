@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2026 quietsilicon
+# SPDX-FileCopyrightText: Copyright 2026 OmarB97
 # mkscaled.py SRC DST MODE [REPEAT] : a wrong-size variant of a generated 2560x1440 format-v2 test stream (pack2.py mkstream):
 #   MODE native1080 : every frame resized to 1920x1080 (a console sending a 1440p data picture at 1080p output, captured at 1080p)
 #   MODE up1440     : resized to 1920x1080 and back up to 2560x1440 (the same, captured by a card that scales to its 1440p setting)

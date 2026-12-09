@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // Host test of the format v2 rules (ExtGuideV2.h): the header read under dimming and its "part of the picture" bit, the frame-counter tracker (repeat, stale,
 // missing, restart after a gap) and the gate at 60 Hz (a late game frame is shown at once; covered data is not; a single repeat
 // does not switch the 120 Hz rules on).

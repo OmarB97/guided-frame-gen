@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 #pragma once
 // Offline wave64 emulator: one fiber per lane, all on one host thread. Every
 // cross-lane operation (ds_bpermute) and barrier is a phase; all 64 lanes must

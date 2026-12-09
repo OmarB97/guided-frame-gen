@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // Host test of the camera fit (ExtGuideCamera.h): a made scene (ground, a wall, sky) seen by a camera that turns and shifts,
 // with a field of view the solver is not told, motion and depth cut to what the cable carries, and one sample in eight moving
 // by itself. Checks: the field of view is found, the fitted camera reproduces the true motion of the static samples, a still

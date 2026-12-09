@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // Thin objects keep their motion and depth (ExtGuideThin.h, the CPU copy of the rule in ExtGuideSecondSlotFinalize.hlsl).
 //
 // The game's motion and depth are one hard sample per pixel. A thin object in the picture is soft, and up to a quarter

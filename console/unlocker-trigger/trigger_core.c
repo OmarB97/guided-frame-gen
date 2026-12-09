@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 /* trigger_core.c -- decision rules of the GTA VI unlocker trigger (no system calls; host-tested). */
 #include "trigger_core.h"
 

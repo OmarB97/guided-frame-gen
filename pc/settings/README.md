@@ -1,28 +1,58 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- SPDX-FileCopyrightText: Copyright 2026 quietsilicon -->
+<!-- SPDX-FileCopyrightText: Copyright 2026 OmarB97 -->
 # Settings files
 
-Copy the two files of your profile family next to `veyra_qml_ui.exe` (see [the PC readme](../README.md)).
+Copy two files next to `veyra_qml_ui.exe`.
 
-- `40fps/extguide.ini`: the 40 fps profile (console output 1080p at 120 Hz).
-- `60hz/extguide.ini`: every 60 Hz profile.
-- `extguide-heartbeat.cfg`: the same for both. Replace `CONSOLE-ADDRESS` with your console's address on your
-  network. The port and path are those of the patched PS5Upload helper.
+- `120hz/extguide.ini`: the 120 Hz setup of 2.0 (console output 1080p at 120 Hz, game at 40 fps, one data picture
+  and two pick pictures per game frame, the HUD as its own layer).
+- `extguide-heartbeat.cfg`: replace `CONSOLE-ADDRESS` with your console's address on your network. The port and
+  path are those of the patched PS5Upload helper.
 
-Keys of `extguide.ini` (one `key=value` per line; a missing key keeps its default):
+Veyra reads `extguide.ini` again about once a second. `hud` and `flickerreach` are read when Veyra sets up its
+picture processing: set them before you start it. `extguide-heartbeat.cfg` is read at start.
 
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `enable` | 1 | 1: use the game's data. 0: do not use it. Data pictures are hidden either way. |
-| `refreshes` | 0 | Capture refreshes per game picture. 3 selects the 40 fps reader (two data pictures per game picture). 2 is the 60 Hz rhythm; 0 lets the reader learn it. |
-| `lag` | auto | 40 fps only. Which data a game picture uses: `auto` = the checked data that fits the picture, or a fixed 0, 1 or 2 pictures earlier. |
-| `offset` | 2 | 60 Hz, and only for data whose header has a `lead` other than 1 or that has no header (no profile in this release sends either): the data after game picture j belongs to picture j + offset. Ignored for `lead` 1. |
-| `camfit` | 1 | 1: work the camera's move out of each data picture and give it to frame generation. |
-| `fzskip` | 1 | 1: after the game skipped a beat, do not generate pictures across the jump. |
-| `uizero` | 0 | With `textmask` on, 1: screen items stand still. The finder looks at the whole picture, and wherever it has confirmed a standing screen item (a panel, a prompt, the minimap), the game's motion there becomes 0 and its depth the nearest, so frame generation does not drag the item along with the scene. The 40 fps settings file sets 1. 0: only the subtitle band is protected. Needs the shader `ExtGuideUiZero` that the build makes; without it the app says so once in its log and runs without this. |
-| `thin` | 20 | Thin objects (wires, poles, fences) against the sky keep their motion: a sky sample within 2 pixels of an object takes that object's motion and depth. 0: off. Other values are for measuring only. |
-| `textmask` | -1 | Screen text found with the game's motion, kept out of the in-between pictures (subtitle band at the bottom centre). -1: on in the 40 fps mode (`refreshes=3`), off otherwise. 1: on. 0: off. Needs `enable=1`. While it is on, the app's own "Game subtitle ghosting protection" works for this source with that mask; your saved setting is not changed. Not tried with the 60 Hz profiles. |
-| `selfcheck` | 1 | 60 Hz: log which offset fits the pictures. |
-| `flowfix` | 1 | 1: when a picture has no game data, give frame generation Veyra's own motion at the corrected scale on every such picture; 0: only while the game's data is static. |
-| `zero` | 0 | 1: feed zero motion (a test that the data is really used). |
-| `dump` | 0 | Set to N to write the next N capture samples as raw files into `extguide-dump`. |
+`flickerreach` acts only while Veyra's own frame generation anti-flicker option is switched on.
+
+Keys of `extguide.ini` (one `key=value` per line; a missing key keeps its default; a key the program does not know
+is skipped):
+
+| Key | Default | 120 Hz file | Meaning |
+| --- | --- | --- | --- |
+| `enable` | 1 | 1 | 1: use the game's data. 0: do not use it. Data pictures are hidden either way. |
+| `refreshes` | 0 | 3 | Capture refreshes per game picture. 3 selects the 40 fps reader. 2 is the 60 Hz rhythm; 0 lets the reader learn it. |
+| `lag` | auto | auto | 40 fps only. Which data a game picture uses: `auto` = the checked data that fits the picture, or a fixed 0, 1 or 2 pictures earlier. |
+| `camfit` | 1 | 1 | 1: work the camera's move out of each data picture and give it to frame generation. |
+| `fzskip` | 1 | 1 | 1: after the game skipped a beat, do not generate pictures across the jump. |
+| `dump` | 0 | 0 | Set to N to write the next N capture samples as raw files into `extguide-dump`. |
+| `pieces` | picks | 4 | What the PC asks the console for while its stage for pick pictures is up. `4`: two pick pictures per game frame. `picks` (or 2): one pick picture. `soft` (or 3): the soft form. 0: none, the console shows the game's own picture. |
+| `piecesform` | 0 | 1 | The colour form asked of the console. 1: the colour of the plain 2x2 mean with the mix's brightness. 0: the colour of the mix. |
+| `piecesgrain` | 0 | 1 | 1: on the pause menu, whose background carries a moving grain, text and logo stand still. 0: off. 2: measure only. |
+| `piecesrim` | 0 | 1 | 1: a smaller contrast allowance across the border between parts that move differently. |
+| `piecesfill` | 1 | (default) | Two picks: moving parts the history cannot follow show the checkerboard itself (1) or the upscaler's picture of the mean of the two picks (0). |
+| `piecesscroll` | 0 | 1 | 1: text that scrolls by itself while the game reports no motion there (the chat on the in-game phone) is shown from the current picture alone. Off while the camera moves fast. |
+| `hud` | 0 | 2 | The HUD as its own layer. Needs `pieces=4` and a console build that sends HUD records. 0: off. 1: the layer is kept, the pictures still come with the HUD in (nothing on screen changes). 2: the console sends pick pictures without the HUD and the layer is laid over every output frame, last. |
+| `hudchecklimit` | 6000 | 6000 | The console checks its own pictures without the HUD. A game frame with more pixels off than this limit sends the PC back to pictures with the HUD in. 0 to 8294400. |
+| `hudcheckhold` | 240 | 240 | How many checked frames in a row must be at or under the limit before the PC returns to pictures without the HUD (240 = six seconds). 1 to 4000. |
+| `hudinterfacefg` | 1 | 1 | 1: pictures the console marks "all interface" (the map, the pause menu) go into frame generation like any picture with the HUD in. 0: they are shown as they are on every output frame. |
+| `hudblend` | 1 | 1 | 1: a generated frame gets a blend of the HUD layer of the game picture before and of this one, so a turning mini-map moves as often as the scene. 0: every frame of a game picture gets that picture's layer. |
+| `flickerreach` | 0 | 6 | The fast-pan rule of Veyra's frame generation anti-flicker. 0: Veyra's own rule. 1 to 8: a generated tile is not lifted above the darkest real tile within that many 16-pixel tiles each way. |
+| `thin` | 20 | (default) | Thin objects (wires, poles, fences) against the sky keep their motion: a sky sample within 2 pixels of an object takes that object's motion and depth. 0: off. Other values are for measuring only. |
+| `flowfix` | 1 | (default) | 1: when a picture has no game data, give frame generation Veyra's own motion at the corrected scale on every such picture. 0: only while the game's data is static. |
+| `zero` | 0 | (default) | 1: feed zero motion (a test that the data is really used). |
+| `offset` | 2 | (default) | 60 Hz only, and only for data whose header has a `lead` other than 1 or that has no header. |
+| `selfcheck` | 1 | (default) | 60 Hz: log which offset fits the pictures. |
+
+The older rules, made for a HUD that is inside the game picture. With `hud=2` the map, the pause menu and the
+seconds after the console's check sent the PC back still come with the HUD in. The screen-text mask is not used on a
+picture that gets the HUD layer laid over:
+
+| Key | Default | 120 Hz file | Meaning |
+| --- | --- | --- | --- |
+| `textmask` | -1 | (default) | Screen text found with the game's motion, kept out of the in-between pictures. -1: on in the 40 fps mode (`refreshes=3`), off otherwise. 1: on. 0: off. Needs `enable=1`. |
+| `uizero` | 0 | 1 | With `textmask` on, 1: confirmed standing screen items get motion 0 and the nearest depth. 0: only the subtitle band is protected. 2: as 1 without the body of a nearly solid panel. |
+| `piecesfinder` | 1 | (default) | 1: the screen-text finder reads its own picture made from the raw pick pictures. 0: it reads the rebuilt picture. |
+| `piecestext` | 0 | 1 | 1: pixels that stand still over a moving scene (screen text, the HUD) keep their own last pick. |
+| `piecesfast` | 1 | (default) | Needs `piecestext=1`. 1: a new still line (a subtitle) goes crisp after one repeat of its pixels, about 0.16 s. 0: after two, about 0.26 s. |
+| `piecesminimap` | 0 | 1 | 1: single stray bright points inside a confirmed mini-map outline are limited. Acts on pictures with one pick per game frame only. |
+| `piecespauseedge` | 0 | 1 | 1: a display correction at the upper edge of a selected Map row. Acts on pictures with one pick per game frame only. |

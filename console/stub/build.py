@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2026 quietsilicon
+# SPDX-FileCopyrightText: Copyright 2026 OmarB97
 """Build the console stub (60 Hz code family) and one starting state per 60 Hz profile.
 
 Needs clang, ld.lld and objdump, and llvm-mc for the packer. No game file is read.

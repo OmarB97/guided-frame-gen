@@ -1,55 +1,38 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2026 quietsilicon
-"""Instruction-level simulator of packer_cs.bin, checked bit for bit against ../pack.py (ROUNDED). Final gate for packer_cs.
+# SPDX-FileCopyrightText: Copyright 2026 OmarB97
+"""The instruction-level machine model the simulators in this folder share (sim_packer_cs_v2.py, sim_packer_8bit.py,
+sim_pieces_pick2_cs.py). It has no program of its own.
 
-It runs the DISASSEMBLY OF THE BLOB (packer_cs.bin -> llvm-mc --disassemble), not the source, over every wave of a whole
-dispatch at once (numpy: one array element per lane). Only the instructions the shader uses are modelled; anything else
-stops the run. The model also checks:
+A simulator runs the DISASSEMBLY OF AN ASSEMBLED PROGRAM (llvm-mc --disassemble), not the source, over every wave of a
+whole dispatch at once (numpy: one array element per lane). Only the instructions the programs use are modelled;
+anything else stops the run. The model also checks:
   - every register read was written first (only s0-s3 and v0-v1 come from the hardware);
   - nothing reads a scalar-load or texture result before the matching s_waitcnt;
-  - the read T#s are single-mip 2D; the UAV T# is 2_10_10_10_UINT, 2D, XYZW; the table is exactly 0x60 bytes, so a read
-    of anything else (e.g. the dropped v1 sampler slot) stops the run; every load coordinate is inside the texture;
-  - no store falls outside the data buffer; every data-buffer texel is written exactly once; codes fit 10 bits, A = 0.
-Texture contents are raw bits: motion = fp16 pairs (16_16_FLOAT), depth = fp32 (32_FLOAT). The table holds synthetic
-descriptors with the same relevant dimensions and formats. The reference uses pack.py's own functions on
-(mx, my, fp16(depth)) taken from texel (2sx, 2sy); depth -> fp16 in the reference is numpy's IEEE conversion, which is
-independent of the simulator's own integer model of v_cvt_f16_f32 (cross-checked separately in --cvt-check).
+  - the read T#s are single-mip 2D; the UAV T# is 2_10_10_10_UINT, 2D, XYZW; every load coordinate is inside the texture;
+  - no store falls outside the data buffer; codes fit 10 bits, A = 0.
+Texture contents are raw bits: motion = fp16 pairs (16_16_FLOAT), depth = fp32 (32_FLOAT). The tables hold synthetic
+descriptors with the same relevant dimensions and formats.
 
-Hardware assumption (not provable in a simulator; confirmed on the console): image_load through the game's compressed descriptor returns
-the exact decompressed value (fp16 -> f32 exactly, fp16 denormals kept).
+Hardware assumption (not provable in a simulator; confirmed on the console): image_load through the game's compressed
+descriptor returns the exact decompressed value (fp16 -> f32 exactly, fp16 denormals kept).
 Out of contract: NaN motion/depth (the generators exclude NaN; the run stops if one ever reaches the conversion).
 
-  sim_packer_cs.py            # full run (cvt check + 4 dispatches); exit 0 = PASS
+  sim_machine.py              # the model's own check: its integer v_cvt_f16_f32 against numpy's IEEE conversion
 """
-import hashlib, json, os, re, struct, subprocess, sys, time
+import os, re, struct
 import numpy as np
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-import pack  # noqa: E402
 
 MC = os.environ.get("LLVM_MC", "llvm-mc")
 TRIPLE = ["-triple=amdgcn", "-mcpu=gfx1013", "-mattr=+wavefrontsize64"]
-W, H = 2560, 1440          # game motion/depth size and data-buffer size
-SW, SH = 1280, 720         # half-res source grid
+W, H = 2560, 1440          # data-buffer size; a simulator sets its own before a run
 TABLE_VA = 0x20_0000_1000
 UAV_BASE = 0x20_1000_0000
 U32 = np.uint32
 
 
 def die(msg):
-    raise SystemExit(f"sim_packer_cs: FAIL: {msg}")
-
-
-# ---------------------------------------------------------------- program
-def load_program():
-    code = open(os.path.join(HERE, "out", "packer_cs.bin"), "rb").read()
-    dis = subprocess.run([MC, "--disassemble", *TRIPLE], input=" ".join(f"0x{b:02x}" for b in code),
-                         capture_output=True, text=True)
-    if dis.returncode or dis.stderr.strip(): die(f"disassembly: {dis.stderr.strip()}")
-    lines = [l.strip() for l in dis.stdout.splitlines() if l.strip() and not l.strip().startswith(".")]
-    return lines, hashlib.sha256(code).hexdigest()
+    raise SystemExit(f"simulator: FAIL: {msg}")
 
 
 def operand(t):
@@ -328,39 +311,6 @@ class Machine:
         np.add.at(self.count, (ys, xs), 1)
 
 
-def run_dispatch(prog, gx, gy, table, tex, seed, hi_policy):
-    m = Machine(gx, gy, table, tex, np.random.default_rng(seed), hi_policy)
-    for i, line in enumerate(prog):
-        op, a, mods = parse(line)
-        if not m.step(op, a, mods):
-            if i != len(prog) - 1: die("s_endpgm before the end")
-            break
-    else:
-        die("no s_endpgm")
-    return m
-
-
-# ---------------------------------------------------------------- reference (pack.py itself)
-def reference(motion, depth):
-    mx = motion[0::2, 0::2, 0].astype(np.int64); my = motion[0::2, 0::2, 1].astype(np.int64)
-    z16 = depth[0::2, 0::2].view(np.float32).astype(np.float16).view(np.uint16).astype(np.int64)   # numpy IEEE RNE
-    out = np.zeros((H, W, 4), U32)
-    pp, boq, cob = pack.pack_pixel, pack.byte_of_quadrant, pack.code_of_byte
-    quads = ((0, 0), (1, 0), (0, 1), (1, 1))
-    codes = np.zeros((4, SH, SW), U32)
-    mxl, myl, zl = mx.tolist(), my.tolist(), z16.tolist()
-    for sy in range(SH):
-        rx, ry, rz = mxl[sy], myl[sy], zl[sy]
-        c0, c1, c2, c3 = codes[0, sy], codes[1, sy], codes[2, sy], codes[3, sy]
-        for sx in range(SW):
-            p = pp(rx[sx], ry[sx], rz[sx])
-            c0[sx] = cob(boq(p, 0, 0)); c1[sx] = cob(boq(p, 1, 0)); c2[sx] = cob(boq(p, 0, 1)); c3[sx] = cob(boq(p, 1, 1))
-    for q, (qx, qy) in enumerate(quads):
-        blk = out[qy * SH:(qy + 1) * SH, qx * SW:(qx + 1) * SW]
-        blk[..., 0] = blk[..., 1] = blk[..., 2] = codes[q]
-    return out
-
-
 # ---------------------------------------------------------------- inputs
 def no_nan16(v):
     v = np.asarray(v, dtype=np.uint32) & 0xFFFF
@@ -372,75 +322,6 @@ def no_nan32(v):
     v = np.asarray(v, dtype=U32)
     nan = ((v & U32(0x7F800000)) == U32(0x7F800000)) & ((v & U32(0x7FFFFF)) != 0)
     return np.where(nan, v & U32(0xFF800000), v).astype(U32)
-
-
-def f16_ties(h):
-    """fp32 bits exactly halfway between fp16 h and h+1 (h finite, non-negative, < 0x7bff), plus one fp32 ulp each side."""
-    a = np.asarray(h, dtype=np.uint16).view(np.float16).astype(np.float64)
-    b = (np.asarray(h, dtype=np.uint16) + 1).astype(np.uint16).view(np.float16).astype(np.float64)
-    mid = ((a + b) / 2).astype(np.float32).view(U32)          # exact in fp32
-    return mid, mid - U32(1), mid + U32(1)
-
-
-def depth_mixed(n, rng):
-    cat = rng.integers(0, 10, n)
-    out = np.empty(n, U32)
-    rz = (1.0 - 10 ** rng.uniform(-5, 0, n)).astype(np.float32).view(U32)
-    sm = (10 ** rng.uniform(-9, 0, n)).astype(np.float32).view(U32)
-    ex16 = no_nan16(rng.integers(0, 0x4000, n)).view(np.float16).astype(np.float32).view(U32)
-    hh = rng.integers(0, 0x7BFF, n).astype(np.uint16)
-    tm, tl, th = f16_ties(hh)
-    big = np.array([2.0, 65504.0, 65519.99, 65520.0, 1e6, np.inf], np.float32).view(U32)
-    ge2 = np.where(rng.random(n) < 0.5, big[rng.integers(0, len(big), n)],
-                   rng.uniform(2.0, 70000.0, n).astype(np.float32).view(U32))
-    tiny = np.where(rng.random(n) < 0.5, rng.integers(0, 0x800000, n).astype(U32),        # fp32 denormals / +0
-                    U32(0x80000000) | rng.integers(0, 0x800000, n).astype(U32))          # negative ones / -0
-    neg = (-(10 ** rng.uniform(-6, 1, n))).astype(np.float32).view(U32)
-    rnd = no_nan32(rng.integers(0, 2 ** 32, n, dtype=np.uint64).astype(U32))
-    pick = [rz, sm, ex16, tm, tl, th, ge2, tiny, neg, rnd]
-    for k in range(10): out[cat == k] = pick[k][cat == k]
-    return out
-
-
-def frame_mixed(rng):
-    motion = no_nan16(rng.integers(0, 65536, (H, W, 2))).reshape(H, W, 2)
-    depth = depth_mixed(H * W, rng).reshape(H, W)
-    return motion, depth
-
-
-def frame_exhaustive(rng):
-    """Every non-NaN fp16 pattern as mx and as my; every non-NaN fp16 depth value exactly, then every tie (+-1 ulp)."""
-    motion = no_nan16(rng.integers(0, 65536, (H, W, 2))).reshape(H, W, 2)   # odd texels: noise the shader must skip
-    depth = no_nan32(rng.integers(0, 2 ** 32, (H, W), dtype=np.uint64).astype(U32))
-    n = SW * SH
-    idx = np.arange(n)
-    motion[0::2, 0::2, 0] = no_nan16(idx % 65536).reshape(SH, SW)
-    motion[0::2, 0::2, 1] = no_nan16((idx * 40503 + 12345) % 65536).reshape(SH, SW)
-    all16 = np.arange(65536, dtype=np.uint32)
-    fin = all16[((all16 & 0x7C00) != 0x7C00) | ((all16 & 0x3FF) == 0)].astype(np.uint16)
-    exact = fin.view(np.float16).astype(np.float32).view(U32)
-    pos = np.arange(0, 0x7BFF, dtype=np.uint16)
-    tm, tl, th = f16_ties(pos)
-    seq = np.concatenate([exact, tm, tl, th])
-    depth[0::2, 0::2] = np.resize(seq, n).reshape(SH, SW)
-    return motion, depth, len(seq)
-
-
-def build_table(game, uav_t):
-    t = bytearray(0x60)
-    struct.pack_into("<8I", t, 0x00, *game["motion"])
-    struct.pack_into("<8I", t, 0x20, *game["depth"])
-    struct.pack_into("<8I", t, 0x40, *uav_t)
-    return bytes(t)
-
-
-def game_descriptors():
-    g = {"motion": make_uav_tdesc(0x2010000000, W, H, fmt=29),
-         "depth": make_uav_tdesc(0x2020000000, W, H, fmt=22)}
-    tm, td = tdesc(g["motion"]), tdesc(g["depth"])
-    if (tm["fmt"], tm["w"], tm["h"], tm["dst"][:2]) != (29, W, H, (4, 5)): die(f"captured motion T# unexpected: {tm}")
-    if (td["fmt"], td["w"], td["h"], td["dst"][0]) != (22, W, H, 4): die(f"captured depth T# unexpected: {td}")
-    return g, tm["base"], td["base"]
 
 
 # ---------------------------------------------------------------- cvt model cross-check
@@ -469,50 +350,11 @@ def cvt_check(rng):
 
 # ---------------------------------------------------------------- main
 def main():
-    t0 = time.time()
-    prog, sha = load_program()
-    rng = np.random.default_rng(20261126)
-    report = {"blob_sha256": sha, "instructions": len(prog)}
-    report["cvt_model_vs_numpy_values"] = cvt_check(rng)
-    print(f"cvt model == numpy on {report['cvt_model_vs_numpy_values']:,} fp32 inputs", flush=True)
-    game, mbase, dbase = game_descriptors()
-    table = build_table(game, make_uav_tdesc(UAV_BASE, W, H))
-    runs = []
-    mot_a, dep_a = frame_mixed(rng)
-    mot_b, dep_b, nseq = frame_exhaustive(rng)
-    cases = [("mixed, full grid 160x90, cvt high half kept", mot_a, dep_a, 160, 90, "keep"),
-             ("mixed, full grid, cvt high half zeroed", mot_a, dep_a, 160, 90, "zero"),
-             ("exhaustive fp16 motion + every fp16 depth and tie, full grid", mot_b, dep_b, 160, 90, "keep"),
-             ("mixed, oversized grid 161x91 (guard)", mot_a, dep_a, 161, 91, "keep")]
-    refs = {}
-    for name, mot, dep, gx, gy, pol in cases:
-        key = id(mot)
-        if key not in refs:
-            t1 = time.time(); refs[key] = reference(mot, dep); print(f"  reference via pack.py: {time.time() - t1:.1f}s", flush=True)
-        tex = {mbase: {"fmt": 29, "arr": mot}, dbase: {"fmt": 22, "arr": dep}}
-        t1 = time.time()
-        m = run_dispatch(prog, gx, gy, table, tex, seed=len(runs) + 1, hi_policy=pol)
-        diff = int((m.uav != refs[key]).any(axis=-1).sum())
-        once = bool((m.count == 1).all())
-        ok = diff == 0 and once and m.oob == 0
-        runs.append({"case": name, "texels_differing": diff, "every_texel_written_once": once,
-                     "out_of_bounds_stores": m.oob, "pass": ok, "seconds": round(time.time() - t1, 1)})
-        print(f"{'PASS' if ok else 'FAIL'}  {name}: differing texels {diff}, written once {once}, oob {m.oob}", flush=True)
-        if not ok:
-            ys, xs = np.nonzero((m.uav != refs[key]).any(axis=-1))
-            for yy, xx in list(zip(ys, xs))[:5]:
-                print(f"   ({xx},{yy}) got {m.uav[yy, xx].tolist()} want {refs[key][yy, xx].tolist()}", file=sys.stderr)
-    report["exhaustive_depth_sequence_len"] = nseq
-    report["runs"] = runs
-    report["pass"] = all(r["pass"] for r in runs)
-    report["seconds"] = round(time.time() - t0, 1)
-    json.dump(report, open(os.path.join(HERE, "out", "sim_report.json"), "w"), indent=1)
-    if not report["pass"]: die("packer_cs != pack.py (see above)")
-    print(f"packer_cs.bin == pack.py (rounded), bit-identical on {len(runs)} full dispatches "
-          f"({SW * SH:,} source pixels, {W * H:,} data texels each); {report['seconds']}s")
+    count = cvt_check(np.random.default_rng(20261126))
+    print(f"PASS: cvt model == numpy on {count:,} fp32 inputs")
 
 
 if __name__ == "__main__":
-    # over: numpy's float32->float16 of values >= 65520 is the intended inf; invalid: masked-off lanes hold garbage
+    # over: numpy's float32->float16 of values >= 65520 is the intended inf
     with np.errstate(over="ignore", invalid="ignore"):
         main()

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2026 quietsilicon
+# SPDX-FileCopyrightText: Copyright 2026 OmarB97
 """Compile the slot2_*.cl kernels for the console GPU and cut each entry point out as flat code.
 
 The 40 fps sender runs six of these entries after the base packer program: gather, encode, scan, copy, header CRC
 and wire. Each entry must stand alone: no calls, no stack, no relocations, two user registers. The script checks
 that, and that the bytes assembled from the entry's listing equal the bytes in the compiler's object file.
 
-  python3 build_slot2_native.py        writes out/<entry>.bin and out/slot2-native-manifest.json
+The sources are compiled with S2_TWO_PICKS (the coarse layer and the EGS5 packet), S2_HUD (HUD records in that
+packet) and S2_SCENE (the scan's bit for pick pictures without the HUD); slot2_pick.cl is the pieces pass that
+makes such pictures. Writes out/<entry>.bin and out/slot2-native-manifest.json.
 
 Tools are taken from PATH; set CLANG and LLVM_MC to use others. No game file is read.
 """
@@ -23,13 +25,18 @@ ROOT = Path(__file__).resolve().parent
 OUT = ROOT / 'out'
 CLANG = os.environ.get('CLANG', 'clang')
 LLVM_MC = os.environ.get('LLVM_MC', 'llvm-mc')
+# The sender's state has little room to spare, so the programs are compiled for size with two settings that make
+# these sources smaller still (no rewriting of loop counters, more branches turned into selects).
 COMPILE = ['--target=amdgcn-amd-amdpal', '-mcpu=gfx1013', '-mwavefrontsize64', '-x', 'cl', '-cl-std=CL2.0',
-           '-nogpulib', '-Oz', '-fno-unroll-loops']
+           '-nogpulib', '-fno-unroll-loops', '-Os', '-mllvm', '-disable-lsr', '-mllvm',
+           '-two-entry-phi-node-folding-threshold=32', '-DS2_TWO_PICKS=1', '-DS2_HUD=1', '-DS2_SCENE=1']
 ASSEMBLE = ['-triple=amdgcn-amd-amdpal', '-mcpu=gfx1013', '-mattr=+wavefrontsize64', '-filetype=obj']
 SOURCES = (('slot2_encode.cl', ('encode_tiles',)),
            ('slot2_gather.cl', ('gather_tiles',)),
            ('slot2_packet.cl', ('scan_tiles', 'copy_tiles', 'header_crc')),
-           ('slot2_wire.cl', ('write_wire',)))
+           ('slot2_wire.cl', ('write_wire',)),
+           # the pieces pass for pick pictures without the HUD (switch values 11 to 14)
+           ('slot2_pick.cl', ('pick_scene',)))
 END_OF_PROGRAM = bytes.fromhex('000081bf')
 
 

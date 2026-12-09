@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2026 quietsilicon
+# SPDX-FileCopyrightText: Copyright 2026 OmarB97
 """Build and verify the cheat files for GTA VI, one per profile and version label.
 
   python3 build_cheat_file.py build                 after ../stub/build.py and ../stub40/build.py
@@ -35,6 +35,22 @@ PIECE = 120          # bytes per written location
 GROUP = 32           # locations per cheat
 NEED_MAX = 4         # names in one "_requires" list (the helper's limit)
 ENTRY = {'hook': 6, 'setup': 7, 'run': 8, 'count': 12}   # entry numbers, the same in every file (counted from 0)
+# The 40 fps sender (../stub40/out): the files made from it, each (file tag, words for the title, kind of switch
+# entry). The switch is one byte the sender reads on every hooked flip: 0 the game's own picture, 1 to 6 one picture
+# of ours by a table of weights, 7 and 8 two pick pictures per game frame, 9 and 10 with HUD records, 11 to 14 with
+# the sender's second pieces pass, which can make the pick pictures without the HUD.
+#   'value'  the byte follows the "pieces" field of the PC's heartbeat; needs helper patch 0006 as well.
+# Its code is written in three places (see CODE_KEEP_OUT below).
+PIECES_FILES = {'scene': (('pieces2-scene-value', 'two pick pictures without HUD, heartbeat value', 'value'),)}
+# The console's helper is known to take a title of 47 characters; a longer one is not known to work.
+assert len(PIECES_FILES['scene'][0][1]) <= 47, 'the title is longer than the helper is known to take'
+# The largest value of the switch byte the sender knows.
+PIECES_MAX = {'scene': 14}
+# Our code may be written from here up to the end of the game's code area, and nowhere else. Inside that stretch the
+# public fps unlocker (v1.20, v1.21) keeps 111 bytes of its own code at 8F69500: no file of ours writes there. It
+# tests exactly those 111 bytes before it uses the place, so code of ours on either side does not disturb it.
+CODE_FROM, CODE_END = 0x8F69310, 0x8F6C000
+CODE_KEEP_OUT = (0x8F69500, 0x8F69570)
 # The close fix. Without it, closing this game version hangs and ends with the console's error message when no other
 # tool has applied the same fix (the public fps unlocker does, so the 40 fps file does not carry it). Seven bytes of
 # game code at one place are replaced: the game skips a save-data probe on its way out and reports no error. The
@@ -45,7 +61,7 @@ ENTRY = {'hook': 6, 'setup': 7, 'run': 8, 'count': 12}   # entry numbers, the sa
 CLOSE_FIX = {'offset': '65742C0', 'on': '31DBE949040000', 'off': '488D9D54FEFFFF'}
 CLOSE_FIX_PROFILES = ('standard-v2', '1080p60', '1080p60-sdr')
 CLOSE_FIX_VERSION = '01.002.001'
-TITLES = {   # the status of a profile is in docs/profiles.md, not here: a file's bytes do not change when it is tested
+TITLES = {   # the status of a profile is not kept here: a file's bytes do not change when it is tested
     'standard-v2': '1440p 60 Hz HDR',
     'standard-v2-sdr': '1440p 60 Hz SDR',
     '1080p60': '1080p 60 Hz HDR',
@@ -76,14 +92,21 @@ def load_builds():
             assert state['build_id'] == code['build_id']
             builds[profile_id] = {'dir': path.parent, 'code': code, 'state': state, 'hook': m['hook'],
                                   'layout': m['state']['field_offsets']}
-    path = HERE.parent / 'stub40/out/manifest.json'
-    if path.exists():
-        m = json.loads(path.read_text())
-        builds[m['profile']] = {'dir': path.parent, 'code': m['code'], 'state': m['state'], 'hook': m['hook'],
-                                'layout': m['state']['field_offsets']}
     if not builds:
         raise SystemExit('nothing built yet: run ../stub/build.py and ../stub40/build.py first')
-    return {p: builds[p] for p in profile_data.PROFILE_IDS if p in builds}
+    builds = {p: builds[p] for p in profile_data.PROFILE_IDS if p in builds}
+    # The 40 fps sender (../stub40/build.py): the numbers of its profile, its own file, and the same twelve
+    # entries with the pieces switch last (see make_doc).
+    for variant, files in PIECES_FILES.items():
+        path = HERE.parent / 'stub40/out/manifest.json'
+        if path.exists():
+            m = json.loads(path.read_text())
+            for tag, words, switch in files:
+                builds['%s-%s' % (m['profile'], tag)] = {
+                    'dir': path.parent, 'code': m['code'], 'state': m['state'], 'hook': m['hook'],
+                    'layout': m['state']['field_offsets'], 'profile': m['profile'], 'pieces': variant,
+                    'pieces_at': m['switches']['pieces'], 'pieces_words': words, 'pieces_switch': switch}
+    return builds
 
 
 def label(key):
@@ -94,7 +117,11 @@ def label(key):
              'run': 'Motion data for Veyra',
              'chk_motion': 'Motion data: motion buffer ready (check)',
              'chk_depth': 'Motion data: depth buffer ready (check)',
-             'chk_video': 'Motion data: video setup ready (check)'}
+             'chk_video': 'Motion data: video setup ready (check)',
+             # The 40 fps sender's file only: the motion and depth checks in one entry, so the pieces switch fits in the twelve.
+             'chk_buffers': 'Motion data: motion and depth buffers ready (check)',
+             # The 40 fps sender's file only (entry 11): shows the sender's own picture in place of the game's while data is on.
+             'pieces_value': 'Motion data: pieces picture (leave on)'}
     if key in names:
         return names[key]
     kind, number = key.rstrip('0123456789'), key[len(key.rstrip('0123456789')):]
@@ -145,7 +172,8 @@ def locations(items, at):
             for offset, chunk in items]
 
 
-def make_doc(profile_id, build, version=GAME_VERSIONS[0]):
+def make_doc(file_id, build, version=GAME_VERSIONS[0]):
+    profile_id = build.get('profile', file_id)   # the 40 fps sender's file carries the numbers of its profile
     code = (build['dir'] / build['code']['file']).read_bytes()
     state = (build['dir'] / build['state']['file']).read_bytes()
     layout = build['layout']
@@ -162,7 +190,24 @@ def make_doc(profile_id, build, version=GAME_VERSIONS[0]):
     # State: only the pieces that are not all zero. The stub's working memory starts as zeros and is never written
     # by the file, so the helper never puts it back. 32 pieces to an entry; a state that would fill fewer than
     # three entries that way is cut into three equal parts instead.
-    code_pieces = pieces(code)
+    if 'ranges' in build['code']:
+        # The 40 fps sender: the code file starts below the entry and is written in the places the build lists, each
+        # cut into pieces of its own. What lies between the places is zeros in the file and is never written.
+        file_at = int(build['code']['file_at'], 16)
+        code_pieces, ours = [], bytearray(len(code))
+        for place in build['code']['ranges']:
+            at = int(place['at'], 16) - file_at
+            assert 0 < place['bytes'] <= place['room'] and at >= 0 and at + place['bytes'] <= len(code)
+            code_pieces += [(at + offset, chunk) for offset, chunk in pieces(code[at:at + place['bytes']])]
+            ours[at:at + place['bytes']] = bytes([1]) * place['bytes']
+        assert not any(byte for byte, written in zip(code, ours) if not written)
+        code_at = file_at
+    else:
+        code_pieces = pieces(code)
+    for offset, chunk in code_pieces:
+        at = code_at + offset
+        assert CODE_FROM <= at and at + len(chunk) <= CODE_END
+        assert at + len(chunk) <= CODE_KEEP_OUT[0] or at >= CODE_KEEP_OUT[1], 'a code piece on the fps unlocker\'s bytes'
     span = (len(code_pieces) + 2) // 3
     code_groups = [code_pieces[i * span:(i + 1) * span] for i in range(3)]
     assert all(len(group) <= GROUP for group in code_groups)
@@ -207,19 +252,44 @@ def make_doc(profile_id, build, version=GAME_VERSIONS[0]):
     order = [*code_keys, *state_keys, 'hook', 'setup', 'run', 'chk_motion', 'chk_depth', 'chk_video']
     assert order.index('hook') == ENTRY['hook'] and order.index('setup') == ENTRY['setup'] and \
         order.index('run') == ENTRY['run'] and len(order) == ENTRY['count']
+    if build.get('pieces'):
+        # Still twelve entries: the helper keeps saved switches by position, and the game patches that follow ours
+        # in the same list (numbers 12 and up) must keep their numbers. The motion and depth checks become one
+        # entry (a check holds only when every location holds, so it is the same check), and the pieces switch
+        # takes the last place. Entries 9 to 11 are checks with no saved switch, so nothing saved moves.
+        # A plain switch, off in the file: one byte the sender reads on every hooked flip. It does nothing while
+        # data is off. The PC app and the run tools find it by its name, never by its number.
+        assert int(build['pieces_at'], 16) >= STATE_AT + len(state) and build['pieces_at'].upper() != '0X' + SETUP_AT
+        key = 'pieces_' + build['pieces_switch']
+        memory['chk_buffers'] = memory.pop('chk_motion') + memory.pop('chk_depth')
+        requires['setup'] = ['hook', 'chk_buffers', 'chk_video']
+        memory[key] = [{'offset': '%X' % int(build['pieces_at'], 16),
+                        'on': '01', 'off': '00'}]
+        order = [k for k in order if k not in ('chk_motion', 'chk_depth')]
+        order[order.index('chk_video'):] = ['chk_buffers', 'chk_video', key]
+        assert len(order) == ENTRY['count'] and order.index('setup') == ENTRY['setup'] and order.index(key) == 11
+        # None of the three names another cheat in "_requires": the sender shows the game's own picture anyway
+        # whenever no data group is sent. The value entry is left on: the PC's heartbeat field alone decides, and
+        # a PC program that does not send the field (or no heartbeat at all) leaves the byte at 0.
+        heartbeat['pieces_value'] = {'_heartbeat': 'value', '_heartbeat_field': 'pieces',
+                                     '_heartbeat_max': PIECES_MAX[build['pieces']],
+                                     '_heartbeat_ms': 3000}
     assert all(len(label(key)) <= 63 for key in order)
     mods = []
     for key in order:
-        mod = {'name': label(key), **(quiet if key == 'run' or key.startswith('chk_') else left_on),
+        mod = {'name': label(key), **(quiet if key == 'run' or
+                                      key.startswith('chk_') else left_on),
                **heartbeat.get(key, {})}
         if key in requires:
             mod['_requires'] = [label(k) for k in requires[key]]
         mod['memory'] = memory[key]
         mods.append(mod)
     return {
-        'name': 'Grand Theft Auto VI motion data (%s)' % TITLES[profile_id], 'id': TITLE_ID,
+        'name': 'Grand Theft Auto VI motion data (%s)' % (
+            TITLES[profile_id] + (', ' + build['pieces_words'] if build.get('pieces') else '')),
+        'id': TITLE_ID,
         'version': version, '_version_lock': True, 'process': 'eboot.bin',
-        'credits': credits(profile_id, build),
+        'credits': credits(file_id, build),
         'mods': mods,
     }
 

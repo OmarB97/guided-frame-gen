@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // v2_test: reads a test stream written by pack2.py (mkstream) through the format v2 reader (ExtGuideV2.h). Console program.
 // usage: v2_test DIR W H [dataon]   (dataon: the size rule armed, as when the console's helper reports the data on)
 // DIR holds <i>.raw (P010 frames), <i>.exp (expected sample words of data pictures) and truth.txt ("i P", "i D counter",

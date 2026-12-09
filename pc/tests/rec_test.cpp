@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // Host test of the event recorder (ExtGuideV2.h, class Recorder): fills it with synthetic samples, checks the once-per-interval
 // rule, prints the start of the report and writes the thumbnail sheet to rec_test.pgm (480 x 192, 8-bit grey).
 // Build: any C++20 compiler with the patched tree's include directory on the include path. Exit code 0 = pass.

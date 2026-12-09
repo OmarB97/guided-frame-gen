@@ -1,0 +1,77 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: OmarB97 <21279036+OmarB97@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 00:00:00 +0000
+Subject: [PATCH 9/9] cheats: a "value" cheat switched off by hand also writes
+ nothing unless the version lock passes; three small points
+
+Four more points on the value mode.
+- cheats_toggle: for a value cheat being switched off, apply_mod_locked is called only when cd_value_may_write
+  holds (the game's code loaded and the version lock passed); otherwise nothing is written and the switch is
+  still saved as off. This was the last caller that could put 00 into a byte on another game version.
+- A value cheat in a file without "_version_lock" never goes on.
+- A cheat that needs_resolve marks as never going on also loses its value maximum.
+- Self-test: a heartbeat number of nine digits is read, a tenth digit makes it no field.
+---
+ payload/src/cheats.c                  | 19 ++++++++++++++++---
+ payload/tests/cheats_daily_selftest.c |  2 ++
+ 2 files changed, 18 insertions(+), 3 deletions(-)
+
+diff --git a/payload/src/cheats.c b/payload/src/cheats.c
+index 96669f8..bd5ec9c 100644
+--- a/payload/src/cheats.c
++++ b/payload/src/cheats.c
+@@ -1065,10 +1065,11 @@ static int parse_json_file(const char *json, size_t json_len,
+             if (m->mem[i].ptr_str[0] || m->mem[i].mask_str[0]) m->check_only = 1;
+         for (int i = 0; m->check_only && i < m->mem_count; i++)
+             if (strcmp(m->mem[i].on_str, m->mem[i].off_str) != 0) m->need_bad = 1;
+-        /* A value cheat is exactly one location of one byte whose off value is 00. */
++        /* A value cheat is exactly one location of one byte whose off value is 00, in a file that carries
++         * "_version_lock": without the lock its writes would pass on every game version. */
+         if (m->beat_mode == CD_BEAT_VALUE && !m->need_bad) {
+             uint8_t ob[4], fb[4];
+-            if (m->mem_count != 1 || m->check_only || cheat_parse_hex(m->mem[0].on_str, ob, 4) != 1 ||
++            if (!m->lock_ver[0] || m->mem_count != 1 || m->check_only || cheat_parse_hex(m->mem[0].on_str, ob, 4) != 1 ||
+                 cheat_parse_hex(m->mem[0].off_str, fb, 4) != 1 || fb[0] != 0)
+                 m->need_bad = 1;
+         }
+@@ -1080,6 +1081,9 @@ static int parse_json_file(const char *json, size_t json_len,
+ 
+     cf->mod_count = mod_idx;
+     needs_resolve(cf);
++    /* needs_resolve can still mark a cheat as never going on: such a cheat is not a value cheat anywhere */
++    for (int i = 0; i < cf->mod_count; i++)
++        if (cf->mods[i].need_bad) cf->mods[i].val_max = 0;
+     return mod_idx;
+ }
+ 
+@@ -4321,7 +4325,16 @@ int cheats_toggle(const char *title_id, int mod_index, int turn_on,
+     if (rc == 0 && !beat_on && (turn_on || strcmp(mod->type, "button") == 0) && /* a button always writes on */
+         lock_refuses(pid, title_id, mod, err, err_cap) != 0)
+         rc = -1;
+-    if (rc == 0 && !beat_on)
++    /* A value cheat switched off by hand puts 0 back only where a value cheat may write at all: the game's
++     * code loaded and the version lock passed (cd_value_may_write). On another or an unknown game version
++     * nothing is written; the switch is still saved as off below. */
++    int value_off_skipped = 0;
++    if (rc == 0 && !beat_on && mod->val_max > 0 && !turn_on) {
++        char lock_err[192] = "";
++        if (!cd_value_may_write(mod_base > 0, lock_refuses(pid, title_id, mod, lock_err, sizeof lock_err) == 0))
++            value_off_skipped = 1;
++    }
++    if (rc == 0 && !beat_on && !value_off_skipped)
+         rc = apply_mod_locked(pid, mod_base, mod, turn_on, keep, n_keep, NULL, err, err_cap);
+     int save_failed = 0;
+     if (rc == 0 && strcmp(mod->type, "button") != 0) {
+diff --git a/payload/tests/cheats_daily_selftest.c b/payload/tests/cheats_daily_selftest.c
+index a26b8ce..51fc79d 100644
+--- a/payload/tests/cheats_daily_selftest.c
++++ b/payload/tests/cheats_daily_selftest.c
+@@ -174,6 +174,8 @@ static void test_value(void) {
+         CHECK(cd_beat_field("{\"title_id\":\"T\",\"alive\":1,\"pieces\":5,\"seq\":9}", "pieces", &v) == 1 && v == 5);
+         CHECK(cd_beat_field("{\"title_id\":\"T\",\"alive\":1,\"pieces\": 6 }", "pieces", &v) == 1 && v == 6);
+         CHECK(cd_beat_field("{\"title_id\":\"T\",\"alive\":1}", "pieces", &v) == 0);          /* an older PC program */
++        CHECK(cd_beat_field("{\"pieces\":123456789}", "pieces", &v) == 1 && v == 123456789);   /* nine digits */
++        CHECK(cd_beat_field("{\"pieces\":1234567890}", "pieces", &v) == 0);                    /* a tenth: no field */
+         CHECK(cd_beat_field("{\"pieces\":\"5\"}", "pieces", &v) == 0);                            /* a string */
+         CHECK(cd_beat_field("{\"pieces\":5.5}", "pieces", &v) == 0 && cd_beat_field("{\"pieces\":-1}", "pieces", &v) == 0);
+         CHECK(cd_beat_field("{\"note\":\"pieces\",\"pieces\":2}", "pieces", &v) == 1 && v == 2); /* the name inside a value */

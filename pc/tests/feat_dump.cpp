@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // feat_dump: prints everything the PC side computes from 2560x1440 P010 samples (features, thumbnail, decode), so two
 // versions of ExtGuideDecider.h can be compared on the same frames. usage: feat_dump DIR FIRST LAST
 #include "veyra/pipeline/ExtGuideDecider.h"

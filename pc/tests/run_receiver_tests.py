@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2026 quietsilicon
+# SPDX-FileCopyrightText: Copyright 2026 OmarB97
 """Build the PC receiver's portable tests and replay the included sample metadata."""
 import argparse
 import importlib.util
@@ -187,12 +187,12 @@ def main():
     msvc = Path(compiler).stem.lower() in {"cl", "clang-cl"}
     tests = (
         "test_sixty_pairing", "test_forty", "test_forty_delivery", "test_forty_trace",
-        "test_forty_align", "test_hidden_data", "test_second_slot", "test_zero_channels", "test_cadence",
+        "test_forty_align", "test_hidden_data", "test_second_slot", "test_egs5", "test_zero_channels", "test_cadence",
         "camera_test", "freeze_test", "rec_test", "sizerule_test", "v2rules_test", "test_ui_mask", "test_thin_objects", "test_ui_mask_worker", "test_ui_zero",
     )
     fixtures = []
     if args.codec_only:
-        tests = ("test_second_slot",)
+        tests = ("test_second_slot", "test_egs5")
     else:
         fixtures = sorted((here / "traces").glob("*.trace"))
         required = {"oversize-camera.trace", "oversize-driving.trace", "physical-data-first.trace",

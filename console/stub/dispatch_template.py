@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2026 quietsilicon
+# SPDX-FileCopyrightText: Copyright 2026 OmarB97
 """The 148-byte compute bind + dispatch packet sequence the stub appends for the packer each frame.
 
 These are ordinary GPU command packets (type-3 headers, shader register writes, one direct dispatch). The stub fills in

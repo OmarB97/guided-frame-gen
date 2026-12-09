@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // decider_test: replays frame LISTS through the data-frame Decider (ExtGuideDecider.h). Console program, no window.
 // usage: decider_test CACHE.bin LIST [DECISIONS.txt|-] [--drift PPM PHASE JITTER_US]
 // A list line is "A[|B] TRUTH SLOT TAG": A (and optionally B) are raw 2560x1440 P010 frame files (Y plane then UV plane,

@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: OmarB97 <21279036+OmarB97@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 00:00:00 +0000
+Subject: [PATCH 7/9] cheats: self-tests for a "value" cheat with a maximum of
+ 6 and for the heartbeat field reader
+
+A cheat with "_heartbeat_max": 6 follows every number 1 to 6 and treats 7 and more as 0; the byte it finds may hold
+0 to 6. The field reader is run on whole request texts: the field present, absent (an older PC program), as a
+string, as a fraction, negative, and its name inside another value. No change to the helper's code.
+---
+ payload/tests/cheats_daily_selftest.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/payload/tests/cheats_daily_selftest.c b/payload/tests/cheats_daily_selftest.c
+index f9179ed..945d1f8 100644
+--- a/payload/tests/cheats_daily_selftest.c
++++ b/payload/tests/cheats_daily_selftest.c
+@@ -157,6 +157,20 @@ static void test_value(void) {
+     CHECK(cd_value_want(1, 1, cd_beat_fresh(20000, 16000, 3000), 1, 1, 3, 4) == 0);
+     /* the byte in the game: 0..max is ours, anything else is refused */
+     CHECK(cd_value_cur_ok(0, 4) && cd_value_cur_ok(4, 4) && !cd_value_cur_ok(5, 4) && !cd_value_cur_ok(0xCC, 4));
++    /* a cheat with "_heartbeat_max": 6 follows every number 1 to 6 and treats 7 and more as 0; the byte it finds
++     * may hold 0 to 6 */
++    CHECK(cd_value_max(6) == 6);
++    for (int v = 0; v <= 8; v++) CHECK(cd_value_want(1, 1, 1, 1, 1, v, 6) == (v >= 1 && v <= 6 ? v : 0));
++    CHECK(cd_value_cur_ok(5, 6) && cd_value_cur_ok(6, 6) && !cd_value_cur_ok(7, 6));
++    {
++        long long v = -1;
++        CHECK(cd_beat_field("{\"title_id\":\"T\",\"alive\":1,\"pieces\":5,\"seq\":9}", "pieces", &v) == 1 && v == 5);
++        CHECK(cd_beat_field("{\"title_id\":\"T\",\"alive\":1,\"pieces\": 6 }", "pieces", &v) == 1 && v == 6);
++        CHECK(cd_beat_field("{\"title_id\":\"T\",\"alive\":1}", "pieces", &v) == 0);          /* an older PC program */
++        CHECK(cd_beat_field("{\"pieces\":\"5\"}", "pieces", &v) == 0);                            /* a string */
++        CHECK(cd_beat_field("{\"pieces\":5.5}", "pieces", &v) == 0 && cd_beat_field("{\"pieces\":-1}", "pieces", &v) == 0);
++        CHECK(cd_beat_field("{\"note\":\"pieces\",\"pieces\":2}", "pieces", &v) == 1 && v == 2); /* the name inside a value */
++    }
+ }
+ 
+ int main(void) {

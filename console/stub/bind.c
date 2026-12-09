@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 /* Packet and table binding. Uses the 148-byte dispatch template (dispatch_template.py).
  * Staging memory and the descriptor table must be CPU-writable; the code area is execute-only.
  */

@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2026 quietsilicon
+# SPDX-FileCopyrightText: Copyright 2026 OmarB97
 """Run the disassembled v2 packer over whole synthetic frames.
 
-Checks every output code against the independent pack2.py reference. The
-Standard profile is also compared with the assembled v1 program. All texture
-descriptors are synthetic; no bytes from a game executable are used.
+Checks every output code against the independent pack2.py reference. All
+texture descriptors are synthetic; no bytes from a game executable are used.
 """
 import gc
 import hashlib
@@ -20,7 +19,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import sim_packer_cs as old  # noqa: E402
+import sim_machine as old  # noqa: E402
 
 for path in (HERE / 'pack2.py', HERE.parents[1] / 'reference' / 'pack2.py',
              HERE.parents[2] / 'pack2.py'):
@@ -231,18 +230,6 @@ def case(name, out_w, out_h, in_w, in_h, grid_w, grid_h, flags, seed,
         golden.write_bytes(data)
         result['golden'] = {'file': str(golden.name), 'bytes': len(data),
                             'sha256': hashlib.sha256(data).hexdigest()}
-    if flags == 0 and out_fmt == 54 and out_w == 2560 and out_h == 1440:
-        # Re-run the assembled v1 binary on the same synthetic frame.
-        old_prog, old_sha = load_program('packer_cs.bin')
-        v1_table = table[:0x60]
-        reference = old.run_dispatch(old_prog, gx, gy, v1_table, tex, seed=1,
-                                     hi_policy='keep')
-        identity = bool(np.array_equal(machine.uav, reference.uav))
-        print('Standard v2-code vs assembled v1: identical=%s old_sha=%s' %
-              (identity, old_sha), flush=True)
-        assert identity
-        result['identical_to_assembled_v1'] = True
-        del reference
     del machine, motion, depth, tex, picture, samples, want
     gc.collect()
     return result
@@ -281,7 +268,7 @@ def main():
               'cases': results, 'pass': True,
               'seconds': round(time.time()-start, 2)}
     (HERE / 'out' / 'sim_v2_report.json').write_text(json.dumps(report, indent=2)+'\n')
-    print('PASS: published and SDR v2 shaders against pack2.py; Standard equals assembled v1')
+    print('PASS: published and SDR v2 shaders against pack2.py')
 
 
 if __name__ == '__main__':

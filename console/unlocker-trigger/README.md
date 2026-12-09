@@ -1,10 +1,10 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- SPDX-FileCopyrightText: Copyright 2026 quietsilicon -->
+<!-- SPDX-FileCopyrightText: Copyright 2026 OmarB97 -->
 # Unlocker trigger (optional, HyperHEN only)
 
 A small payload that starts the public fps unlocker at the moment GTA VI is launched, and only when the console's
 120 Hz Output setting is on. You do not need it: starting the unlocker by hand before the game, or letting HyperHEN
-start it after every boot ([setup](../../docs/setup.md#40-fps-at-120-hz)), works without it. All code here is ours.
+start it after every boot ([setup](../../docs/setup.md)), works without it. All code here is ours.
 
 ## What it does
 

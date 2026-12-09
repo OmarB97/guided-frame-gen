@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: quietsilicon <363630944+quietsilicon@users.noreply.github.com>
+From: OmarB97 <21279036+OmarB97@users.noreply.github.com>
 Date: Fri, 27 Nov 2026 00:00:00 +0000
-Subject: [PATCH 2/5] cheats: "_version_lock" for a cheat file; silent cheats
+Subject: [PATCH 2/9] cheats: "_version_lock" for a cheat file; silent cheats
  stay out of launch and change notices
 
 ---
@@ -17,7 +17,7 @@ Subject: [PATCH 2/5] cheats: "_version_lock" for a cheat file; silent cheats
  create mode 100644 payload/tests/cheats_daily_selftest.c
 
 diff --git a/Makefile b/Makefile
-index 6588222e..ec2c9449 100644
+index 6588222..ec2c944 100644
 --- a/Makefile
 +++ b/Makefile
 @@ -1367,6 +1367,12 @@ test-payload: payload
@@ -35,7 +35,7 @@ index 6588222e..ec2c9449 100644
  		-o $(SELFTEST_DIR)/ps5upload-game-patch-selftest \
 diff --git a/payload/include/cheats_daily.h b/payload/include/cheats_daily.h
 new file mode 100644
-index 00000000..1a50085e
+index 0000000..1a50085
 --- /dev/null
 +++ b/payload/include/cheats_daily.h
 @@ -0,0 +1,35 @@
@@ -75,7 +75,7 @@ index 00000000..1a50085e
 +
 +#endif /* PS5UPLOAD_CHEATS_DAILY_H */
 diff --git a/payload/include/cheats_session.h b/payload/include/cheats_session.h
-index 5319d6fc..4d8885e4 100644
+index 5319d6f..4d8885e 100644
 --- a/payload/include/cheats_session.h
 +++ b/payload/include/cheats_session.h
 @@ -99,6 +99,9 @@ typedef struct {
@@ -89,7 +89,7 @@ index 5319d6fc..4d8885e4 100644
  
  typedef struct {
 diff --git a/payload/src/cheats.c b/payload/src/cheats.c
-index dcf15327..2e0b6e35 100644
+index dcf1532..2e0b6e3 100644
 --- a/payload/src/cheats.c
 +++ b/payload/src/cheats.c
 @@ -28,6 +28,7 @@
@@ -191,7 +191,7 @@ index dcf15327..2e0b6e35 100644
      int save_failed = 0;
      if (rc == 0 && strcmp(mod->type, "button") != 0) {
 diff --git a/payload/src/cheats_session.c b/payload/src/cheats_session.c
-index 08749fe5..76bd0bc5 100644
+index 08749fe..76bd0bc 100644
 --- a/payload/src/cheats_session.c
 +++ b/payload/src/cheats_session.c
 @@ -139,7 +139,7 @@ static int applied(cheats_session_t *s, cheats_entry_t *e, int reapply, uint64_t
@@ -222,7 +222,7 @@ index 08749fe5..76bd0bc5 100644
          if (r < 0) {
 diff --git a/payload/tests/cheats_daily_selftest.c b/payload/tests/cheats_daily_selftest.c
 new file mode 100644
-index 00000000..9a0505d1
+index 0000000..9a0505d
 --- /dev/null
 +++ b/payload/tests/cheats_daily_selftest.c
 @@ -0,0 +1,51 @@
@@ -278,7 +278,7 @@ index 00000000..9a0505d1
 +    return 0;
 +}
 diff --git a/payload/tests/cheats_session_selftest.c b/payload/tests/cheats_session_selftest.c
-index d15452a9..2491ab73 100644
+index d15452a..2491ab7 100644
 --- a/payload/tests/cheats_session_selftest.c
 +++ b/payload/tests/cheats_session_selftest.c
 @@ -29,6 +29,7 @@ typedef struct {
@@ -336,6 +336,3 @@ index d15452a9..2491ab73 100644
      test_fast_applies_at_start();
      test_fast_nothing_on();
      test_fast_held();
--- 
-2.54.0 (Apple Git-157)
-

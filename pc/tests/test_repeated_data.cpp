@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // A paused game draws no new 3D picture, whatever it sends as motion.
 //
 // When the game is paused, the depth it sends is the same, sample for sample, with every menu picture. What it sends

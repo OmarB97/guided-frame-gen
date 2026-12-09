@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 /* Setup: memory for the data image, the descriptor table and the packer program.
  * The hook binds the game's import table at run time.
  */
@@ -227,7 +227,7 @@ static int image_scatter_create(MdPool *p, const MdApi *api,
     sc->before_end=(uintptr_t)before.end;
     sc->original_prot=(uint32_t)before.prot;
     sc->original_flags=before.flags;
-    /* The live query returned flags 0x12 and prot 0xf3 for the game's malloc
+    /* The query answers flags 0x12 and prot 0xf3 for the game's malloc
      * pool. Require direct memory and both GPU access bits; a CPU-only or
      * flexible mapping must stop before shader creation or dispatch. */
     if(!(before.flags&2u) || (before.prot&0x30)!=0x30 ||

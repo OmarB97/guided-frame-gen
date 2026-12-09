@@ -1,21 +1,22 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- SPDX-FileCopyrightText: Copyright 2026 quietsilicon -->
+<!-- SPDX-FileCopyrightText: Copyright 2026 OmarB97 -->
 # 40 fps sender
 
 The code that runs inside GTA VI 01.002.001 when the game runs at 40 fps on a 120 Hz output. For every game picture it
-sends two data pictures, a base picture and a detail picture, in the two refreshes the game leaves free. The order
-on the cable is: the two data pictures first, then the game picture they belong to.
+sends two pictures of its own in the two refreshes the game leaves free, before the game picture they belong to. With
+the switch byte at 0 these are two data pictures, a base picture and a detail picture; the other values are described
+below.
 
 It does not make the game run at 40 fps and does not switch the console to 120 Hz; the public fps unlocker does
 (`../../docs/setup.md`). The sender carries nothing of the unlocker and looks only at the result.
 
 | File | What it is |
 |---|---|
-| `entry.c` | The whole sender: checks, setup, the flip-interval value, the seven GPU passes and two data flips queued before each game flip, the slow-frame watch, stop. Includes `setup.c`, `bind.c` and `dcb.c` from `../stub`. |
+| `entry.c` | The whole sender: checks, setup, the flip-interval value, the GPU passes and the two flips queued before each game flip, the switch byte, the slow-frame watch, stop. Includes `setup.c`, `bind.c` and `dcb.c` from `../stub` and the unpacker `../packer/slot2_unlzma.h`. |
 | `layout.c` | Prints the offsets of the state's fields (used by the build and for reading status). |
 | `host_test.c` | Runs the sender's logic against mocks on your own machine. |
-| `stub.ld` | Places the code at its address in the game. |
-| `build.py` | Builds the GPU programs (`../packer`), the code and the starting state, runs the host test, compares with the published hashes. |
+| `stub.ld` | Places the code at its three places in the game. |
+| `build.py` | Builds the GPU programs (`../packer`), the code and the starting state, runs the host test, compares with the hashes below. |
 
 The hook is `../stub/hook.S`, the profile block is `../stub/profile.h`, and the numbers of the profile come from
 `../profiles/profile_data.py` (`1080p120-40fps`).
@@ -26,6 +27,58 @@ python3 build.py
 
 Needs `clang`, `ld.lld`, `objdump` and `llvm-mc` on your PATH, or `CLANG`, `LD_LLD`, `OBJDUMP` and `LLVM_MC` set to
 their paths. No game file is read.
+
+## The switch byte
+
+While data is on, the byte at 0xE7C7FFD says what a group is. It can change while the game runs.
+
+- **0**: the base data picture, the detail data picture, then the game's own picture. Seven GPU passes.
+- **1 to 6**: the same two data pictures, and one more pass (`../packer/pieces_pick2_cs.s`) that writes a 1920x1080
+  picture from the game's 3840x2160 screen picture, each pixel mixed from the 2x2 block under it with one of three
+  tables of weights. The game's flip shows that picture in place of the game's own, with the game's own mode and
+  argument. 4 to 6 use the tables of 1 to 3 with colour form 1.
+- **7 and 8**: two pick pictures for each game frame. A group is then one data picture (header version 5; the base
+  samples travel inside its packet, `../../docs/data-format.md`), pick picture A, and pick picture B on the game's
+  own flip. Pick position inside the 2x2 block (x + 2y) for the header's frame counter `c`: A = {0, 1, 3, 2}[c & 3],
+  B = 3 - A; 8 asks for colour form 1. Seven passes: no base pass, and one pieces pass that reads the game's picture
+  once and writes both pictures.
+- **9 and 10**: the group of 7 and 8 with the game's HUD picture as one more input of the encode pass, whose packet
+  then carries HUD records.
+- **11 to 14**: the group of 9 and 10 with another pieces pass (`../packer/slot2_pick.cl`), which also reads the
+  game's picture without the HUD and counts the pixels that the PC could not bring back to the game's own (more than
+  4 codes off). With 11 and 12 the pick pictures are made from the picture without the HUD wherever the HUD covers a
+  pixel; with 13 and 14 they keep the HUD. 12 and 14 ask for colour form 1.
+- **15 and up**: refused.
+
+Any frame without a data group, and any frame on which the game's values are not the expected ones (flip index 0 or
+1, screen size 3840x2160, a buffer address on a 64 KiB boundary), shows the game's own picture untouched. A refused
+switch value, and a change of value between the flips of one frame, give the group of two data pictures. If the flip
+of picture A is refused, the game's own flip shows A, so a picture on screen is always the one its place in the group
+says. With 9 and up, a HUD picture that is missing or not of the expected kind gives the group of 7 and 8, and the
+packet says that no HUD is known. With 11 and up, a picture without the HUD that is missing or not of the expected
+kind leaves the pick pictures as 13 and 14 make them.
+
+With 12 or more flips waiting in the video output's queue, no data group is sent on that frame and the game's own
+picture is shown; the hook does not wait.
+
+What the sender holds:
+
+- Six pictures of its own: two banks of two data pictures, and two pictures (indices 6 and 7) for what the game's
+  flip shows. Pick picture A is written into the picture that holds the base data with the values 0 to 6.
+- Its function table, pool records, setup diary (520 bytes) and its copy of the game's program header live in the
+  block it takes from the game's heap (2,248 bytes), because the state has no room for them. A failed setup keeps
+  the block. The pass packets lie in the code pool.
+- The profile's number ranges are checked when the state is built (`build.py` and the host test), not on the
+  console. A short check stays there: the mark, the size, the family, 120 Hz, no six-bit form, a picture size in
+  range. The state's sum still covers every byte of the profile.
+- The program bundle is packed as a raw LZMA stream (`../packer/build_slot2_blob.py`: 9,085 bytes for 18,248) and
+  unpacked at setup by `../packer/slot2_unlzma.h`. The unpacker's tables (9,838 bytes) lie in the code pool from
+  offset 0xa000, behind the pass packets, and are cleared after use. A bundle that does not unpack, or unpacks to
+  other bytes than its CRC says, ends the setup with status 21.
+- Three functions sit in unused bytes below the entry (`stub.ld`): 495 bytes at 0x8f69310 and 159 at 0x8f69570. The
+  111 bytes at 0x8f69500 between them are the public fps unlocker's and are never written
+  (`../../docs/known-limits.md`). `code.bin` starts at 0x8f69310 and the manifest's `ranges` name the three places;
+  the cheat file writes each place in pieces of its own.
 
 ## When it sets itself up
 
@@ -39,19 +92,25 @@ Only when all of this holds on a hooked frame; until then it writes nothing and 
 
 If the output mode stops being 120 Hz later, data stops and the game's interval is put back.
 
-## Published build
-
-**Ran on a PS5 Pro on 1 Dec 2026** (in play for more than four hours, with the public fps unlocker v1.21). Built on 1 Dec 2026:
+## The build
 
 | | Bytes | SHA-256 |
 |---|---:|---|
-| Code | 9,195 of 10,736 | `44d4633aa92ee72994956b5490e10ec1619fe85bb2e611f31b1303d4acda6617` |
-| Starting state | 10,976 of 11,032 | `053470abd604e2e4e50be9301a9a97ebb3223b9a61bfdeebf94b3d7ef3757c43` |
-| Cheat file (`../cheat-file`) | 91,545 | `907f509603c1d16e1f2cf68863649484c51ff1350611a643669f48a738d0ba63` |
-| The same with the label 01.002.002 | 91,545 | `8d3984f1976f8acb46b6c994aa01631c9b5bbc269aaf9add5fc6f6e55a0762df` |
+| Code | 10,430 of 10,736 | `1667e84415e6b523df607bf69983a6da3ea7c920ee56d6e5c025c6c23d6c81f6` |
+| Starting state | 9,928 of 11,032 | `2044c6d604b72fa46c9bfbc8643d11a53b03bdf827a237cf48adf13e4b6eb072` |
+| Cheat file (`../cheat-file`) | 99,007 | `20823caaf65007105bd3cf2f4dd9766bbdbcb50309656121ae71e569723733d5` |
+| The same with the label 01.002.002 | 99,007 | `9abbdf03bb028f4861ced834863a630b4827b0499741fb9af23f359da15cd914` |
 
-These bytes come from LLVM 23.1.2 (clang, ld.lld and llvm-mc 23.1.2). `build.py` stops when the hashes differ;
+The code's bytes are counted from the entry up; `code.bin` also holds the two places below it.
+
+These bytes come from LLVM 23.1.2 (clang, ld.lld and llvm-mc 23.1.2). The packed bytes of the bundle come from the
+LZMA library of the Python that builds (liblzma 5.8.4 for these numbers); another version may pack to other bytes,
+and the build then has other hashes, with the same programs inside. `build.py` stops when the hashes differ;
 `python3 build.py --any` keeps such a build.
+
+The build of release 1.0.2 sent the two data pictures only (code `44d4633a...`, state `053470ab...`). It ran on a
+PS5 Pro on 1 Dec 2026, in play for more than four hours, with the public fps unlocker v1.21. This tree no longer
+builds it.
 
 ### Design points
 

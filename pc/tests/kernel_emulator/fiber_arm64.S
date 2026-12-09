@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// SPDX-FileCopyrightText: Copyright 2026 quietsilicon
+// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 // Minimal cooperative context switch for the offline lane emulator (arm64, Mach-O).
 .text
 .globl _emu_switch

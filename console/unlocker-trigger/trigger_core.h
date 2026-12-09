@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 /* trigger_core.h -- decision rules of the GTA VI unlocker trigger (no system calls; host-tested). */
 #ifndef TRIGGER_CORE_H
 #define TRIGGER_CORE_H
@@ -17,10 +17,10 @@
 #define TRIG_GONE_MS 1000ul
 
 /* The console's own "120 Hz Output" setting (Settings > Screen and Video > Video Output), registry entry
- * VIDEOOUT_hfr. Values read on a PS5 Pro (13.60), 1 Dec 2026: 0 = Automatic, 1 = Off. Anything else counts as unreadable. */
+ * VIDEOOUT_hfr. Values read on a PS5 Pro (system software 13.60): 0 = Automatic, 1 = Off. Anything else counts as unreadable. */
 #define TRIG_REG_KEY_VIDEOOUT_HFR 0x0A240000u
-#define TRIG_HFR_RAW_AUTOMATIC    0  /* read on a PS5 Pro, 1 Dec 2026 */
-#define TRIG_HFR_RAW_OFF          1  /* read on a PS5 Pro, 1 Dec 2026 */
+#define TRIG_HFR_RAW_AUTOMATIC    0  /* read on a PS5 Pro */
+#define TRIG_HFR_RAW_OFF          1  /* read on a PS5 Pro */
 
 enum trig_hfr {
     TRIG_HFR_UNREADABLE = -1,  /* read failed or an unexpected value: the trigger does nothing */

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 /* Command append, following the game's own command-buffer room/grow sequence
  * at executable+0x43875d8..0x438765a. Packet source bytes live in writable
  * staging memory; the code area is execute-only.

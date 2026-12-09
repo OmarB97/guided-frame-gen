@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // What did the reader make of a capture? Replays raw P010 capture samples (N.raw, 1920x1080, Y rows then UV rows,
 // as the patched Veyra writes them with dump=N in extguide.ini) through the reader's own classification, checks and
 // delivery, in the order the capture callback runs them, and prints what every game picture was released with:

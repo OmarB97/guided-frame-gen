@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- SPDX-FileCopyrightText: Copyright 2026 quietsilicon -->
+<!-- SPDX-FileCopyrightText: Copyright 2026 OmarB97 -->
 # The program header
 
 The console's graphics library creates a shader from the program bytes plus a 304-byte header that describes its
@@ -25,7 +25,6 @@ borrowed from.
 
 | Program | Bytes | Highest vector register | Highest scalar register plus VCC | Resource word 1, low 16 bits |
 |---|---:|---:|---:|---:|
-| `packer_cs.s` (reference) | 372 (`0x174`) | v31 (32 registers) | s31 + VCC (34) | `0x0107` |
 | `packer_cs_v2.s` (loaded) | 840 (`0x348`) | v62 (63 registers) | s39 + VCC (42) | `0x014f` |
 
 Changing the program's size or register use changes these values; the header cannot be reused unchanged.

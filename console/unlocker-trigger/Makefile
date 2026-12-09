@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2026 quietsilicon
+# SPDX-FileCopyrightText: Copyright 2026 OmarB97
 # Build the GTA VI unlocker trigger (ps5-payload-sdk):  make  ->  gtavi-unlocker-trigger.elf
 # Host tests (no SDK):  make host-test
 ifeq ($(PS5_PAYLOAD_SDK),)

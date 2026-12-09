@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// SPDX-FileCopyrightText: Copyright 2026 quietsilicon
+// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 // Profile-driven data-picture packer, GFX10 wave64. All dimensions, scaling,
 // format flags and the 96 header bits come from the descriptor table.
 // s[0:1] = table VA; s2/s3 = group x/y; v0/v1 = local x/y.

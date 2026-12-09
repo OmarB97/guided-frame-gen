@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 /* Original call site enters with (rdi=dcb,rsi=handle,rdx=index,rcx=mode,
  * %r8=arg) and RBX holding the game render context. Forward RBX as arg 1.
  * The game's call resumes at 0x8522140 after this function returns.

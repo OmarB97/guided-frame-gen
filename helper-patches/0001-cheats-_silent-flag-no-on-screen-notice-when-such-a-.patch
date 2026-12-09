@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: quietsilicon <363630944+quietsilicon@users.noreply.github.com>
+From: OmarB97 <21279036+OmarB97@users.noreply.github.com>
 Date: Fri, 27 Nov 2026 00:00:00 +0000
-Subject: [PATCH 1/5] cheats: "_silent" flag, no on-screen notice when such a
+Subject: [PATCH 1/9] cheats: "_silent" flag, no on-screen notice when such a
  cheat is switched
 
 ---
@@ -9,7 +9,7 @@ Subject: [PATCH 1/5] cheats: "_silent" flag, no on-screen notice when such a
  1 file changed, 7 insertions(+), 1 deletion(-)
 
 diff --git a/payload/src/cheats.c b/payload/src/cheats.c
-index 92e0351d..dcf15327 100644
+index 92e0351..dcf1532 100644
 --- a/payload/src/cheats.c
 +++ b/payload/src/cheats.c
 @@ -653,6 +653,7 @@ typedef struct {
@@ -41,6 +41,3 @@ index 92e0351d..dcf15327 100644
      }
      /* Turned off in the game, but not saved: say so (the app shows it). It stays off while the
       * game runs; the next launch would apply it again. */
--- 
-2.54.0 (Apple Git-157)
-

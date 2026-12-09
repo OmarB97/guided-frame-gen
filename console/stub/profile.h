@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 /* Numeric profile carried by the initial state image. No game data lives here. */
 #ifndef MD_PROFILE_H
 #define MD_PROFILE_H

@@ -1,0 +1,438 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: OmarB97 <21279036+OmarB97@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 00:00:00 +0000
+Subject: [PATCH 6/9] cheats: heartbeat cheats get a third mode, "value": the
+ byte follows a named heartbeat field
+
+---
+ payload/include/cheats.h              |   7 +-
+ payload/include/cheats_daily.h        |  69 +++++++++++++-
+ payload/src/cheats.c                  | 129 +++++++++++++++++++++++---
+ payload/src/webui_api.c               |   2 +-
+ payload/tests/cheats_daily_selftest.c |  36 +++++++
+ 5 files changed, 224 insertions(+), 19 deletions(-)
+
+diff --git a/payload/include/cheats.h b/payload/include/cheats.h
+index 1e1102c..d550733 100644
+--- a/payload/include/cheats.h
++++ b/payload/include/cheats.h
+@@ -47,10 +47,11 @@ int cheats_toggle(const char *title_id, int mod_index, int turn_on,
+ /* A heartbeat from the consumer of a "_heartbeat" cheat (cheats_daily.h) of the running game
+  * `title_id`: alive 1 keeps its hold cheats on and latches its latch cheats; alive 0 turns its hold
+  * cheats off now. gta / beat / seq / t are the consumer's own report, only logged. Writes
+- * {"ok":true,"state":"on|setting_up|waiting|not_allowed|off|no_game|refused","why":".."} into
+- * out. Returns 0. */
++ * {"ok":true,"state":"on|setting_up|waiting|not_allowed|off|no_game|refused","why":"..","value":n} into
++ * out (value: the byte of the title's first "value" cheat now, 0 when none). `body` is the request
++ * JSON, which a "value" cheat reads its "_heartbeat_field" from. Returns 0. */
+ int cheats_heartbeat(const char *title_id, int alive, int gta, int beat, uint64_t seq, uint64_t t,
+-                     char *out, size_t out_cap);
++                     const char *body, size_t body_n, char *out, size_t out_cap);
+ 
+ /* Delete all cheat files for a title. Returns 0 on success. */
+ int cheats_delete(const char *title_id, char *err, size_t err_cap);
+diff --git a/payload/include/cheats_daily.h b/payload/include/cheats_daily.h
+index 4714008..3919b0a 100644
+--- a/payload/include/cheats_daily.h
++++ b/payload/include/cheats_daily.h
+@@ -12,7 +12,7 @@
+  *                           cheat bytes in the game before this one goes on, and this one must be off
+  *                           again before any of them goes off. A hook is never written without the
+  *                           code caves it jumps into; a start request never without its hook.
+- *   "_heartbeat": "latch" | "hold"   (a cheat's key) never written by the automatic apply: its saved
++ *   "_heartbeat": "latch" | "hold" | "value"   (a cheat's key) never written by the automatic apply: its saved
+  *                           switch is only the permission. It goes on while the patch's consumer
+  *                           sends a heartbeat (POST /api/cheats/heartbeat, cheats_heartbeat). "latch"
+  *                           (a setup request) goes on at the first beat of a game session, while its
+@@ -144,7 +144,7 @@ static inline int cd_latch_stable(uint64_t now_ms, uint64_t since_ms) {
+     return since_ms != 0 && now_ms >= since_ms && now_ms - since_ms >= CD_LATCH_STABLE_MS;
+ }
+ 
+-enum { CD_BEAT_NONE = 0, CD_BEAT_LATCH = 1, CD_BEAT_HOLD = 2 };
++enum { CD_BEAT_NONE = 0, CD_BEAT_LATCH = 1, CD_BEAT_HOLD = 2, CD_BEAT_VALUE = 3 };
+ #define CD_BEAT_MS_DEFAULT 3000u
+ #define CD_BEAT_MS_MIN     1000u
+ #define CD_BEAT_MS_MAX     10000u
+@@ -154,6 +154,7 @@ static inline int cd_beat_mode(const char *s) {
+     if (!s || !s[0]) return CD_BEAT_NONE;
+     if (strcmp(s, "latch") == 0) return CD_BEAT_LATCH;
+     if (strcmp(s, "hold") == 0) return CD_BEAT_HOLD;
++    if (strcmp(s, "value") == 0) return CD_BEAT_VALUE;
+     return -1;
+ }
+ 
+@@ -181,4 +182,68 @@ static inline int cd_latch_want(int engine, int allowed, int hold_allowed, int a
+     return engine && allowed && hold_allowed && alive && !latched;
+ }
+ 
++/* "_heartbeat": "value" writes the number a named field of the latest heartbeat carries into the
++ * cheat's one byte ("_heartbeat_field", "_heartbeat_max"). A field name: 1..31 letters, digits or
++ * underscores. */
++#define CD_VALUE_FIELD_MAX 31
++static inline int cd_field_name_ok(const char *s) {
++    size_t n = s ? strlen(s) : 0;
++    if (n < 1 || n > CD_VALUE_FIELD_MAX) return 0;
++    for (size_t i = 0; i < n; i++) {
++        char c = s[i];
++        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return 0;
++    }
++    return 1;
++}
++
++/* "_heartbeat_max" (1..255): the value, or 0 when it is not one (the cheat then never goes on). */
++static inline int cd_value_max(long long v) {
++    return v >= 1 && v <= 255 ? (int)v : 0;
++}
++
++/* The field `name` of a heartbeat's JSON text as a whole non-negative number (digits only, then a
++ * comma, brace, space or the end): 1 and *v, or 0 when it is missing or anything else (a string, a
++ * fraction, a negative, too long). */
++static inline int cd_beat_field(const char *json, const char *name, long long *v) {
++    char key[CD_VALUE_FIELD_MAX + 3];
++    if (!json || !cd_field_name_ok(name)) return 0;
++    key[0] = '"';
++    memcpy(key + 1, name, strlen(name));
++    key[strlen(name) + 1] = '"';
++    key[strlen(name) + 2] = '\0';
++    for (const char *p = json; (p = strstr(p, key)) != NULL; p += strlen(key)) {
++        const char *q = p + strlen(key);
++        while (*q == ' ' || *q == '\t') q++;
++        if (*q != ':') continue; /* the name inside a value, not a key */
++        q++;
++        while (*q == ' ' || *q == '\t') q++;
++        if (*q < '0' || *q > '9') return 0;
++        long long x = 0;
++        int digits = 0;
++        while (*q >= '0' && *q <= '9') {
++            if (++digits > 9) return 0;
++            x = x * 10 + (*q++ - '0');
++        }
++        if (*q && *q != ',' && *q != '}' && *q != ' ' && *q != '\t' && *q != '\r' && *q != '\n') return 0;
++        *v = x;
++        return 1;
++    }
++    return 0;
++}
++
++/* The byte a value cheat holds now: the field's value v only with the engine on, its switch (and
++ * what it requires) allowed, a fresh beat that said alive, and the field there with 1 <= v <= max;
++ * 0 in every other case. */
++static inline int cd_value_want(int engine, int allowed, int fresh, int alive, int has_field,
++                                long long v, int max) {
++    if (!cd_hold_want(engine, allowed, fresh) || !alive || !has_field) return 0;
++    return v >= 1 && v <= max ? (int)v : 0;
++}
++
++/* The byte a value cheat finds in the game is ours only when it is 0..max; any other value is
++ * someone else's and the cheat is refused (nothing written). */
++static inline int cd_value_cur_ok(int cur, int max) {
++    return cur >= 0 && cur <= max;
++}
++
+ #endif /* PS5UPLOAD_CHEATS_DAILY_H */
+diff --git a/payload/src/cheats.c b/payload/src/cheats.c
+index 63c840a..6e26395 100644
+--- a/payload/src/cheats.c
++++ b/payload/src/cheats.c
+@@ -683,6 +683,9 @@ typedef struct {
+      * watcher; cheats_heartbeat writes it, and the saved switch is only the permission. */
+     int          beat_mode;
+     unsigned     beat_ms;       /* "_heartbeat_ms", bounded */
++    char         beat_field[CD_VALUE_FIELD_MAX + 1]; /* "value": the heartbeat field it follows */
++    int          val_max;       /* "value": "_heartbeat_max"; 0 for every other cheat */
++    int          val_set;       /* "value": the byte the next apply writes (apply_mod_locked) */
+     int          check_only;    /* a location has "_ptr" or "_mask": a read-only check, never applied */
+     int         incomplete;     /* the file had more than the parser could hold: never apply */
+     /* An XML game patch entry (format 4): its file and <Metadata> index. Its lines are read
+@@ -976,6 +979,17 @@ static int parse_json_file(const char *json, size_t json_len,
+             }
+             int64_t hms = 0;
+             m->beat_ms = cd_beat_window(json_num(mod_buf, "_heartbeat_ms", &hms) == 0 ? (long long)hms : -1);
++            if (m->beat_mode == CD_BEAT_VALUE) {
++                char fld[CD_VALUE_FIELD_MAX + 9] = "";
++                int64_t mx = 0;
++                if (cj_str(mod_buf, "_heartbeat_field", fld, sizeof fld) != 0 || !cd_field_name_ok(fld) ||
++                    json_num(mod_buf, "_heartbeat_max", &mx) != 0 || !cd_value_max((long long)mx))
++                    m->need_bad = 1; /* no usable field or max: never goes on */
++                else {
++                    snprintf(m->beat_field, sizeof m->beat_field, "%s", fld);
++                    m->val_max = cd_value_max((long long)mx);
++                }
++            }
+         }
+ 
+         /* Parse memory array */
+@@ -1051,6 +1065,13 @@ static int parse_json_file(const char *json, size_t json_len,
+             if (m->mem[i].ptr_str[0] || m->mem[i].mask_str[0]) m->check_only = 1;
+         for (int i = 0; m->check_only && i < m->mem_count; i++)
+             if (strcmp(m->mem[i].on_str, m->mem[i].off_str) != 0) m->need_bad = 1;
++        /* A value cheat is exactly one location of one byte whose off value is 00. */
++        if (m->beat_mode == CD_BEAT_VALUE && !m->need_bad) {
++            uint8_t ob[4], fb[4];
++            if (m->mem_count != 1 || m->check_only || cheat_parse_hex(m->mem[0].on_str, ob, 4) != 1 ||
++                cheat_parse_hex(m->mem[0].off_str, fb, 4) != 1 || fb[0] != 0)
++                m->need_bad = 1;
++        }
+ 
+         mod_idx++;
+         p = mod_end;
+@@ -2586,6 +2607,21 @@ static int apply_mod_locked(pid_t pid, intptr_t base, cheat_mod_t *mod, int turn
+             rc = -1;
+         }
+     }
++    /* A value cheat ("_heartbeat": "value"): the byte may hold any value 0..max (ours). Its on byte
++     * is the one asked for; the other state is what it holds now. Anything else is refused. */
++    for (int i = 0; i < n && rc == 0 && mod->val_max > 0; i++) {
++        cheat_loc_t *l = &locs[i];
++        if (!cd_value_cur_ok(l->cur[0], mod->val_max)) {
++            if (err) snprintf(err, err_cap, "location %d holds %u, not a value this cheat writes (0-%d); "
++                              "nothing was written", i + 1, (unsigned)l->cur[0], mod->val_max);
++            rc = -1;
++        } else if (write_on) {
++            l->on[0] = (uint8_t)mod->val_set;
++            l->off[0] = l->cur[0];
++        } else {
++            l->on[0] = l->cur[0];
++        }
++    }
+     for (int i = 0; i < n && rc == 0 && hk && write_on; i++) {
+         const cheat_loc_t *l = &locs[i];
+         if (cheat_loc_state(l) != CHEAT_LOC_MISMATCH) continue;
+@@ -3512,6 +3548,7 @@ static struct {
+     uint64_t     seq, t;              /* the consumer's last report, for the log */
+     int          gta, beat;
+     unsigned     beats, offs;
++    int          value;               /* the first value cheat's byte in force, for the reply and the log */
+     const char  *last_state;          /* logged when it changes */
+ } g_beat;
+ 
+@@ -3567,10 +3604,42 @@ static int beat_off_locked(pid_t pid, intptr_t base, cheat_mod_t *m, const char
+     return rc;
+ }
+ 
++/* The byte of a value cheat in the game now (0..255), or -1 when it cannot be read. */
++static int beat_value_cur_locked(pid_t pid, intptr_t base, const cheat_mod_t *m) {
++    intptr_t mb = beat_base(pid, base, m);
++    cheat_loc_t *l = mb > 0 ? locs_for(m) : NULL;
++    int cur = -1;
++    if (l && resolve_mod_locs(pid, mb, m, l, NULL, 0) == 1 && game_mem_read(pid, l[0].addr, l[0].cur, 1) == 0)
++        cur = l[0].cur[0];
++    free(l);
++    return cur;
++}
++
++/* Put value cheat `m` at `v` (0 turns it off). A v the requirements or the game refuse leaves the
++ * byte at 0 instead. Returns the byte in force, `why` filled when something was refused. */
++static int beat_value_set_locked(pid_t pid, intptr_t base, const char *title, cheat_mod_t *m, int v,
++                                 char *why, size_t why_cap) {
++    char err[192] = "";
++    intptr_t mb = beat_base(pid, base, m);
++    int rc = mb > 0 ? 0 : -1;
++    if (rc != 0) snprintf(err, sizeof err, "the game's code is not loaded yet");
++    if (rc == 0 && v > 0 && lock_refuses(pid, title, m, err, sizeof err) != 0) rc = -1;
++    m->val_set = v;
++    if (rc == 0) rc = apply_mod_locked(pid, mb, m, v > 0, NULL, 0, NULL, err, sizeof err);
++    if (rc == 0) return v;
++    if (why && why[0] == '\0') snprintf(why, why_cap, "%s: %s", m->name, err);
++    if (v > 0 && mb > 0) {
++        char e2[192] = "";
++        m->val_set = 0;
++        (void)apply_mod_locked(pid, mb, m, 0, NULL, 0, NULL, e2, sizeof e2);
++    }
++    return 0;
++}
++
+ /* Copy the title's hold cheats for the watchdog and, when `act`, do what a beat asks of each
+  * heartbeat cheat. The state word for the reply, `why` filled when there is one. */
+ static const char *beat_pass_locked(pid_t pid, intptr_t base, const char *title, int act, int alive,
+-                                    char *why, size_t why_cap) {
++                                    const char *body, char *why, size_t why_cap) {
+     beat_free_hold_locked();
+     g_beat.window_ms = CD_BEAT_MS_DEFAULT;
+     g_beat.sig = files_sig(title);
+@@ -3583,7 +3652,8 @@ static const char *beat_pass_locked(pid_t pid, intptr_t base, const char *title,
+     }
+     int engine = atomic_load(&g_engine_enabled);
+     uint64_t now = mono_ms();
+-    int any = 0, on = 0, latched_now = 0, not_allowed = 0, flat = 0, first_w = 1;
++    g_beat.value = 0;
++    int any = 0, on = 0, latched_now = 0, not_allowed = 0, flat = 0, first_w = 1, first_v = 1;
+     unsigned wmin = CD_BEAT_MS_MAX;
+     for (int fi = 0; fi < nf; fi++) {
+         if (load_cheat_file(files[fi].path, files[fi].format, cf) != 0) continue;
+@@ -3598,7 +3668,8 @@ static const char *beat_pass_locked(pid_t pid, intptr_t base, const char *title,
+             cheat_mod_t *m = &cf->mods[mi];
+             if (!m->beat_mode) continue;
+             any = 1;
+-            if (m->beat_mode == CD_BEAT_HOLD) {
++            if (m->beat_mode == CD_BEAT_VALUE && m->need_bad) continue; /* never goes on: not ours to touch */
++            if (m->beat_mode != CD_BEAT_LATCH) {
+                 int watched = 0;
+                 if (g_beat.n_hold < BEAT_HOLD_MAX) {
+                     cheat_mod_t *c = (cheat_mod_t *)malloc(sizeof *c);
+@@ -3612,6 +3683,18 @@ static const char *beat_pass_locked(pid_t pid, intptr_t base, const char *title,
+                 if (m->beat_ms < wmin) wmin = m->beat_ms;
+                 if (!act) continue;
+                 if (!m->enabled) not_allowed = 1;
++                if (m->beat_mode == CD_BEAT_VALUE) {
++                    long long fv = 0;
++                    int fresh = alive && cd_beat_fresh(now, g_beat.last_ms, m->beat_ms);
++                    int has = body && cd_beat_field(body, m->beat_field, &fv);
++                    int want = watched ? cd_value_want(engine, m->enabled, fresh, alive, has, fv, m->val_max) : 0;
++                    int got = beat_value_set_locked(pid, base, title, m, want, why, why_cap);
++                    if (got > 0) on = 1;
++                    if (first_v) g_beat.value = got;
++                    first_v = 0;
++                    first_w = why && why[0] ? 0 : first_w;
++                    continue;
++                }
+                 /* One the watchdog cannot hold is never put on. */
+                 int want = watched && cd_hold_want(engine, m->enabled,
+                                                    alive && cd_beat_fresh(now, g_beat.last_ms, m->beat_ms));
+@@ -3691,12 +3774,18 @@ static const char *beat_pass_locked(pid_t pid, intptr_t base, const char *title,
+ }
+ 
+ int cheats_heartbeat(const char *title_id, int alive, int gta, int beat, uint64_t seq, uint64_t t,
+-                     char *out, size_t out_cap) {
+-    char rg[MAX_TITLE_ID] = "", why[256] = "", esc[600];
++                     const char *body, size_t body_n, char *out, size_t out_cap) {
++    char rg[MAX_TITLE_ID] = "", why[256] = "", esc[600], jb[1024];
++    if (!body) body_n = 0;
++    if (body_n >= sizeof jb) body_n = sizeof jb - 1; /* a heartbeat is a few dozen bytes */
++    if (body_n) memcpy(jb, body, body_n);
++    jb[body_n] = '\0';
++    int prev_value;
+     intptr_t base = 0;
+     const char *state;
+     pid_t pid = get_running_game_cached(rg, sizeof rg, &base);
+     pthread_mutex_lock(&g_apply_lock);
++    prev_value = g_beat.value;
+     if (!title_id || pid <= 0 || strcasecmp(rg, title_id) != 0 || (kill(pid, 0) != 0 && errno == ESRCH)) {
+         state = "no_game";
+     } else {
+@@ -3708,11 +3797,11 @@ int cheats_heartbeat(const char *title_id, int alive, int gta, int beat, uint64_
+         g_beat.beat = beat;
+         g_beat.beats++;
+         if (!atomic_load(&g_beat_watchdog)) {
+-            (void)beat_pass_locked(pid, base, rg, 1, 0, NULL, 0); /* everything off */
++            (void)beat_pass_locked(pid, base, rg, 1, 0, jb, NULL, 0); /* everything off */
+             state = "refused";
+             snprintf(why, sizeof why, "the heartbeat watchdog is not running; nothing is put on");
+         } else {
+-            state = beat_pass_locked(pid, base, rg, 1, alive, why, sizeof why);
++            state = beat_pass_locked(pid, base, rg, 1, alive, jb, why, sizeof why);
+         }
+         if (state != g_beat.last_state) {
+             fprintf(stderr, "[cheats] %s heartbeat: %s%s%s (beat %u, seq %llu, gta %d)\n", rg, state,
+@@ -3720,9 +3809,11 @@ int cheats_heartbeat(const char *title_id, int alive, int gta, int beat, uint64_
+             g_beat.last_state = state;
+         }
+     }
++    int value = g_beat.value;
++    if (value != prev_value) fprintf(stderr, "[cheats] %s heartbeat: value %d\n", rg, value);
+     pthread_mutex_unlock(&g_apply_lock);
+     json_escape_into(why, esc, sizeof esc);
+-    snprintf(out, out_cap, "{\"ok\":true,\"state\":\"%s\",\"why\":\"%s\"}", state, esc);
++    snprintf(out, out_cap, "{\"ok\":true,\"state\":\"%s\",\"why\":\"%s\",\"value\":%d}", state, esc, value);
+     return 0;
+ }
+ 
+@@ -3738,14 +3829,26 @@ static void beat_tick(void) {
+     } else {
+         if (g_beat.pid != pid || strcmp(g_beat.title, rg) != 0) {
+             beat_session_locked(pid, rg);
+-            (void)beat_pass_locked(pid, base, rg, 0, 0, NULL, 0);
++            (void)beat_pass_locked(pid, base, rg, 0, 0, NULL, NULL, 0);
+         } else if (files_sig(rg) != g_beat.sig) {
+-            (void)beat_pass_locked(pid, base, rg, 0, 0, NULL, 0);
++            (void)beat_pass_locked(pid, base, rg, 0, 0, NULL, NULL, 0);
+         }
+         if (g_beat.n_hold && !cd_beat_fresh(mono_ms(), g_beat.last_ms, g_beat.window_ms))
+-            for (int i = 0; i < g_beat.n_hold; i++)
+-                (void)beat_off_locked(pid, base, g_beat.hold[i],
+-                                      g_beat.last_ms ? "no heartbeat" : "no heartbeat yet");
++            for (int i = 0; i < g_beat.n_hold; i++) {
++                cheat_mod_t *h = g_beat.hold[i];
++                if (h->val_max > 0) { /* a value cheat goes to 0 */
++                    if (beat_value_cur_locked(pid, base, h) > 0) {
++                        char w[64] = "x";
++                        (void)beat_value_set_locked(pid, base, g_beat.title, h, 0, w, sizeof w);
++                        g_beat.value = 0;
++                        g_beat.offs++;
++                        fprintf(stderr, "[cheats] %s %s: %s, value 0\n", g_beat.title, h->name,
++                                g_beat.last_ms ? "no heartbeat" : "no heartbeat yet");
++                    }
++                    continue;
++                }
++                (void)beat_off_locked(pid, base, h, g_beat.last_ms ? "no heartbeat" : "no heartbeat yet");
++            }
+     }
+     pthread_mutex_unlock(&g_apply_lock);
+ }
+diff --git a/payload/src/webui_api.c b/payload/src/webui_api.c
+index cf1af3f..41648ca 100644
+--- a/payload/src/webui_api.c
++++ b/payload/src/webui_api.c
+@@ -2431,7 +2431,7 @@ static void r_cheats_heartbeat(const char *b, size_t n, uint8_t *out, int fd) {
+         send_bad(fd, "bad_field");
+         return;
+     }
+-    (void)cheats_heartbeat(title, (int)alive, gta ? 1 : 0, beat ? 1 : 0, seq, t, reply, sizeof reply);
++    (void)cheats_heartbeat(title, (int)alive, gta ? 1 : 0, beat ? 1 : 0, seq, t, b, n, reply, sizeof reply);
+     send_json(fd, 200, reply, strlen(reply));
+ }
+ 
+diff --git a/payload/tests/cheats_daily_selftest.c b/payload/tests/cheats_daily_selftest.c
+index a224341..f9179ed 100644
+--- a/payload/tests/cheats_daily_selftest.c
++++ b/payload/tests/cheats_daily_selftest.c
+@@ -124,6 +124,41 @@ static void test_checks(void) {
+     CHECK(!cd_latch_stable(8000, 9000));
+ }
+ 
++/* "_heartbeat": "value": the mode word, the field, and the byte it holds in every case. */
++static void test_value(void) {
++    long long v = -1;
++    CHECK(cd_beat_mode("value") == CD_BEAT_VALUE && cd_beat_mode("Value") == -1);
++    CHECK(cd_field_name_ok("pieces") && cd_field_name_ok("A_1") && cd_field_name_ok("a234567890123456789012345678901"));
++    CHECK(!cd_field_name_ok("") && !cd_field_name_ok(NULL) && !cd_field_name_ok("a-b") && !cd_field_name_ok("a b") &&
++          !cd_field_name_ok("a2345678901234567890123456789012")); /* 32 chars */
++    CHECK(cd_value_max(1) == 1 && cd_value_max(255) == 255 && cd_value_max(0) == 0 && cd_value_max(256) == 0);
++    /* the field in a heartbeat's JSON */
++    CHECK(cd_beat_field("{\"title_id\":\"X\",\"alive\":1,\"pieces\":3,\"t\":5}", "pieces", &v) && v == 3);
++    CHECK(cd_beat_field("{\"pieces\" : 12}", "pieces", &v) && v == 12);
++    CHECK(!cd_beat_field("{\"alive\":1}", "pieces", &v));                /* missing: an older PC program */
++    CHECK(!cd_beat_field("{\"pieces\":\"2\"}", "pieces", &v));             /* a string */
++    CHECK(!cd_beat_field("{\"pieces\":2.5}", "pieces", &v) && !cd_beat_field("{\"pieces\":-1}", "pieces", &v));
++    CHECK(!cd_beat_field("{\"x\":\"pieces\",\"y\":4}", "pieces", &v)); /* the name as a value */
++    /* the byte: engine, switch, fresh, alive, field, range */
++    CHECK(cd_value_want(1, 1, 1, 1, 1, 2, 4) == 2 && cd_value_want(1, 1, 1, 1, 1, 4, 4) == 4);
++    CHECK(cd_value_want(1, 1, 1, 1, 0, 2, 4) == 0);   /* field missing */
++    CHECK(cd_value_want(1, 1, 1, 1, 1, 5, 4) == 0);   /* v > max */
++    CHECK(cd_value_want(1, 1, 1, 1, 1, 0, 4) == 0);   /* v = 0 */
++    CHECK(cd_value_want(1, 1, 0, 1, 1, 2, 4) == 0);   /* beat too old */
++    CHECK(cd_value_want(1, 1, 1, 0, 1, 2, 4) == 0);   /* alive 0 */
++    CHECK(cd_value_want(1, 0, 1, 1, 1, 2, 4) == 0);   /* switch off */
++    CHECK(cd_value_want(0, 1, 1, 1, 1, 2, 4) == 0);   /* engine off */
++    CHECK(cd_value_want(1, 0, 1, 1, 1, 2, 4) == 0);   /* a required cheat off clears "allowed" */
++    /* a run of beats: 1 -> 2 -> 0 (field gone) -> 3, then the beats stop */
++    CHECK(cd_value_want(1, 1, 1, 1, 1, 1, 4) == 1);
++    CHECK(cd_value_want(1, 1, 1, 1, 1, 2, 4) == 2);
++    CHECK(cd_value_want(1, 1, 1, 1, 0, 0, 4) == 0);
++    CHECK(cd_value_want(1, 1, 1, 1, 1, 3, 4) == 3);
++    CHECK(cd_value_want(1, 1, cd_beat_fresh(20000, 16000, 3000), 1, 1, 3, 4) == 0);
++    /* the byte in the game: 0..max is ours, anything else is refused */
++    CHECK(cd_value_cur_ok(0, 4) && cd_value_cur_ok(4, 4) && !cd_value_cur_ok(5, 4) && !cd_value_cur_ok(0xCC, 4));
++}
++
+ int main(void) {
+     test_top_true();
+     test_version_lock();
+@@ -131,6 +166,7 @@ int main(void) {
+     test_need_ok();
+     test_heartbeat();
+     test_checks();
++    test_value();
+     if (failures) {
+         fprintf(stderr, "cheats_daily_selftest: %d failure(s)\n", failures);
+         return 1;

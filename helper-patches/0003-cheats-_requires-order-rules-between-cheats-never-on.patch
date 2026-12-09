@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: quietsilicon <363630944+quietsilicon@users.noreply.github.com>
+From: OmarB97 <21279036+OmarB97@users.noreply.github.com>
 Date: Fri, 27 Nov 2026 00:00:00 +0000
-Subject: [PATCH 3/5] cheats: "_requires", order rules between cheats (never on
+Subject: [PATCH 3/9] cheats: "_requires", order rules between cheats (never on
  before what it needs, never off under a dependent)
 
 ---
@@ -11,7 +11,7 @@ Subject: [PATCH 3/5] cheats: "_requires", order rules between cheats (never on
  3 files changed, 257 insertions(+)
 
 diff --git a/payload/include/cheats_daily.h b/payload/include/cheats_daily.h
-index 1a50085e..e7c6e5ec 100644
+index 1a50085..e7c6e5e 100644
 --- a/payload/include/cheats_daily.h
 +++ b/payload/include/cheats_daily.h
 @@ -8,6 +8,10 @@
@@ -78,7 +78,7 @@ index 1a50085e..e7c6e5ec 100644
 +
  #endif /* PS5UPLOAD_CHEATS_DAILY_H */
 diff --git a/payload/src/cheats.c b/payload/src/cheats.c
-index 2e0b6e35..c2e7ff4e 100644
+index 2e0b6e3..c2e7ff4 100644
 --- a/payload/src/cheats.c
 +++ b/payload/src/cheats.c
 @@ -648,6 +648,14 @@ typedef struct {
@@ -321,7 +321,7 @@ index 2e0b6e35..c2e7ff4e 100644
          game_mem_ctx_t ctx = { .pid = pid };
          cheat_mem_ops_t ops = { .ctx = &ctx, .write = game_mem_write, .alive = game_alive };
 diff --git a/payload/tests/cheats_daily_selftest.c b/payload/tests/cheats_daily_selftest.c
-index 9a0505d1..770b215a 100644
+index 9a0505d..770b215 100644
 --- a/payload/tests/cheats_daily_selftest.c
 +++ b/payload/tests/cheats_daily_selftest.c
 @@ -39,9 +39,46 @@ static void test_version_lock(void) {
@@ -371,6 +371,3 @@ index 9a0505d1..770b215a 100644
      if (failures) {
          fprintf(stderr, "cheats_daily_selftest: %d failure(s)\n", failures);
          return 1;
--- 
-2.54.0 (Apple Git-157)
-

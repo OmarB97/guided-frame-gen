@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 /* Stub entry: the per-frame hook body. Holds two data images, packs the game's motion and
  * depth into one of them on the GPU each frame and flips it in the spare refresh. */
 #include <stddef.h>

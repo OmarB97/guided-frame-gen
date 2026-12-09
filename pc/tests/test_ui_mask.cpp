@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // Screen text is found with the game's own motion (ExtGuideUiMask.h).
 //
 // Frame generation moves everything with the motion of the scene, so subtitles drawn over a moving road get damaged
@@ -164,6 +164,10 @@ template <class Finder> static void strictEdgeCase(uint8_t confirm) {
     plain.setStrictPlane(true, 0, -1);
     ruled.setStrictPlane(true, 24, 2);
     edgeOnly.setStrictPlane(true, 24, -1);
+    // The edge rule is tested alone here: the body rule (2.0) writes its own marks into the strict plane.
+    plain.setBodyRule(false);
+    ruled.setBodyRule(false);
+    edgeOnly.setBodyRule(false);
     const auto at = [](const auto& m, uint32_t x, uint32_t y) { return m->strict[size_t(y - boxY) * boxW + (x - boxX)] != 0; };
     for (int t = 0; t < 8; ++t) {
         auto p = picture(130 + t, true, false, step * t);

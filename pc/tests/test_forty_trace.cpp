@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // Replays recorded capture traces through the delivery rules. A trace has one
 // line per capture sample (what kind of picture it was, its header counter and
 // what the reader made of it) and no picture content. ../tools/capture_trace.cpp

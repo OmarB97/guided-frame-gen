@@ -417,7 +417,8 @@ inline unsigned fitThreshold(std::span<const uint32_t> lengths,std::span<const u
     while(hi-lo>1){const unsigned mid=(lo+hi)/2;if(size(mid)<=capacity)hi=mid;else lo=mid;}
     return hi;
 }
-struct FitFrame { Bytes packet;unsigned threshold=0,present=0,omitted=0,omittedEdge=0;uint64_t wanted=0;std::vector<uint8_t> priority;std::vector<uint8_t> kept; };
+struct FitFrame { Bytes packet;unsigned threshold=0,present=0,omitted=0,omittedEdge=0;uint64_t wanted=0;std::vector<uint8_t> priority;std::vector<uint8_t> kept;
+    unsigned hudTiles=0,hudBytes=0;bool allInterface=false; };   // set by encodeFrame5Hud only
 // Canonical bytes of the native pipeline: exact-zero tiles absent, layout 2,
 // zero channels, priority omission only when the frame would not fit.
 inline std::optional<FitFrame> encodeFrameFit(std::span<const Tile> tiles,FrameInfo info,unsigned capacity=kFrameCapacity) {
@@ -489,5 +490,409 @@ inline std::optional<DecodedFrame> decodeFrame(std::span<const uint8_t> b,FrameI
         out.tiles[i]=std::move(tile);
     }
     return out;
+}
+
+// ---- EGS5: one data picture per game frame ---------------------------------
+// The base picture is not sent. Its 518,400 sample words (X12<<20|Y12<<8|D8,
+// the top-row replacement included) travel in the packet: every tile record
+// starts with a coarse record that holds the tile's 64 words (32 in the bottom
+// row), lossless. The fine layer is the EGS4 tile record, byte for byte, right
+// after it. Every tile has a coarse record; no tile needs another to decode.
+//   Coarse record, a multiple of 4 bytes:
+//      0      flags: kCoarse always, 2 = bottom-row tile, kCoarseHasFine
+//      1      record length / 4
+//      2..4   Rice parameter of the X, Y and D streams; 255 = every
+//             difference is zero and the stream has no bytes
+//      5..7   byte length of the X, Y and D streams
+//      8..11  the first cell's word as it is
+//     12..15  check (coarseHash, this field counted as zero)
+//     16      X stream, Y stream, D stream, then zero bytes to a multiple of 4
+//   A stream holds cells 1.. row by row: the value minus its prediction from
+//   the cells to the left, above and above-left inside the tile (left alone in
+//   the top row, above alone in the left column, else the median rule), as the
+//   signed Rice code of the fine streams with a 13-bit (X, Y) or 9-bit (D)
+//   escape. X and Y are the 12-bit codes as signed integers in the order of
+//   the values (coarseSigned: +0 is 0, -0 is -1); D is the 8-bit code.
+// kCoarseHasFine: the tile has a refinement. When the tile record ends with
+// its coarse record all the same, the fine streams were left out because the
+// packet was over the room; the tile then reads as its coarse words alone,
+// like a tile without refinement. Only fine records are ever left out
+// (second::tilePriority, lowest first); the coarse record of every tile goes.
+inline constexpr uint8_t kCoarse=16,kCoarseHasFine=32,kCoarseHasHud=64;
+inline constexpr unsigned kCoarseHeader=16,kGridW=960,kGridH=540,kBaseWords=kGridW*kGridH;
+inline int32_t coarseSigned(uint32_t code) { return (code&0x800u)?-1-int32_t(code&0x7ffu):int32_t(code&0x7ffu); }
+inline uint32_t coarseCode(int32_t v) { return v<0?0x800u|uint32_t(-1-v):uint32_t(v); }
+inline int32_t coarseChannel(uint32_t word,unsigned ch) {
+    return ch==0?coarseSigned(word>>20):ch==1?coarseSigned((word>>8)&4095u):int32_t(word&255u);
+}
+// left, above, above-left
+inline int32_t medianPredict(int32_t a,int32_t b,int32_t c) {
+    const int32_t lo=std::min(a,b),hi=std::max(a,b);return c>=hi?lo:c<=lo?hi:a+b-c;
+}
+inline int32_t coarsePredict(std::span<const int32_t> v,unsigned cell) {
+    const unsigned x=cell&7u,y=cell>>3;
+    return !y?v[cell-1]:!x?v[cell-8]:medianPredict(v[cell-1],v[cell-8],v[cell-9]);
+}
+inline uint32_t coarseHash(std::span<const uint8_t> b,uint64_t frame,unsigned tile) {
+    const unsigned length=unsigned(b.size());uint32_t sum=0;
+    const uint32_t seed=fingerprintMix(uint32_t(frame)^fingerprintMix(uint32_t(frame>>32)^(tile<<13)^length^0x43350001u));
+    for(unsigned i=0;i*4<length;++i){
+        uint32_t w=0;
+        if(i!=3)for(unsigned j=0;j<4&&i*4+j<length;++j)w|=uint32_t(b[i*4+j])<<(8*j);
+        sum+=fingerprintMix(w^seed^(i*0x9e3779b9u));
+    }
+    return fingerprintMix(sum^seed);
+}
+inline unsigned tileCells(unsigned tile) { return tile/kCols==kRows-1?32u:64u; }
+// words: the tile's cells row by row (64, or 32 in the bottom row).
+inline std::optional<Bytes> encodeCoarse(std::span<const uint32_t> words,unsigned tile,uint64_t frame,bool hasFine,bool hasHud=false) {
+    if(tile>=kTiles||words.size()!=tileCells(tile))return {};
+    const unsigned cells=unsigned(words.size());
+    Bytes out(kCoarseHeader,0);std::array<Bytes,3> streams;
+    out[0]=uint8_t(kCoarse|(cells==32?2u:0u)|(hasFine?kCoarseHasFine:0u)|(hasHud?kCoarseHasHud:0u));
+    for(unsigned ch=0;ch<3;++ch){
+        std::vector<int32_t> v(cells),r;
+        for(unsigned c=0;c<cells;++c)v[c]=coarseChannel(words[c],ch);
+        for(unsigned c=1;c<cells;++c)r.push_back(v[c]-coarsePredict(v,c));
+        if(std::all_of(r.begin(),r.end(),[](int32_t x){return x==0;})){out[2+ch]=255;continue;}
+        const unsigned raw=ch==2?9:13;uint32_t bits=0;
+        const unsigned k=bestRiceK(r,raw,raw,bits);
+        BitWriter w;for(auto x:r)putRice(w,x,k,raw);
+        out[2+ch]=uint8_t(k);out[5+ch]=uint8_t(w.bytes.size());streams[ch]=std::move(w.bytes);
+    }
+    overwrite32(out,8,words[0]);
+    for(auto& s:streams)out.insert(out.end(),s.begin(),s.end());
+    out.resize((out.size()+3)&~size_t(3),0);out[1]=uint8_t(out.size()/4);
+    overwrite32(out,12,coarseHash(out,frame,tile));
+    return out;
+}
+struct CoarseTile { std::array<uint32_t,64> words{};unsigned cells=0,bytes=0;bool hasFine=false,hasHud=false; };
+// b: the tile record from its first byte; the coarse record's own length is in byte 1.
+// hudKnown: the packet's flags byte is 3, so a coarse record may carry kCoarseHasHud.
+inline std::optional<CoarseTile> decodeCoarse(std::span<const uint8_t> b,uint64_t frame,unsigned tile,bool hudKnown=false) {
+    if(tile>=kTiles||b.size()<kCoarseHeader)return {};
+    const unsigned cells=tileCells(tile),length=unsigned(b[1])*4u;
+    if(length<kCoarseHeader||length>b.size()||(b[0]&~(kCoarseHasFine|(hudKnown?kCoarseHasHud:0u)))!=(kCoarse|(cells==32?2u:0u)))return {};
+    const auto record=b.first(length);
+    if(coarseHash(record,frame,tile)!=get32(record,12))return {};
+    CoarseTile out;out.cells=cells;out.bytes=length;out.hasFine=(b[0]&kCoarseHasFine)!=0;out.hasHud=(b[0]&kCoarseHasHud)!=0;
+    const uint32_t first=get32(record,8);unsigned at=kCoarseHeader;
+    std::array<std::array<int32_t,64>,3> value{};
+    for(unsigned ch=0;ch<3;++ch){
+        const unsigned k=record[2+ch],bytes=record[5+ch],raw=ch==2?9:13;
+        if(bytes>length-at||(k==255u?bytes!=0:(k>=raw||!bytes)))return {};
+        BitReader reader(record.subspan(at,bytes));at+=bytes;
+        std::span<int32_t> v(value[ch].data(),cells);v[0]=coarseChannel(first,ch);
+        for(unsigned c=1;c<cells;++c){
+            int32_t r=0;
+            if(k!=255u&&!getRice(reader,k,raw,r))return {};
+            v[c]=coarsePredict(v,c)+r;
+            if(ch==2?(v[c]<0||v[c]>255):(v[c]<-2048||v[c]>2047))return {};
+        }
+        if(!reader.done())return {};
+    }
+    // Canonical padding: fewer than four bytes, all zero.
+    if(length-at>=4)return {};
+    for(unsigned i=at;i<length;++i)if(record[i])return {};
+    for(unsigned c=0;c<cells;++c)out.words[c]=(coarseCode(value[0][c])<<20)|(coarseCode(value[1][c])<<8)|uint32_t(value[2][c]);
+    return out;
+}
+// Where cell c of a tile sits in the 960x540 grid.
+inline unsigned tileCellIndex(unsigned tile,unsigned cell) { return ((tile/kCols)*8u+(cell>>3))*kGridW+(tile%kCols)*8u+(cell&7u); }
+// ---- HUD records (docs/data-format.md; console/packer/hud_ref.py is the same in Python) ----
+// A game frame carries the pixels (X, Y) of the game's 3840x2160 HUD picture with X + Y + frame even: the two
+// pixels of every 2x2 block that pick pictures A and B take. A pick is R | G<<8 | B<<16 | A<<24, the pixel's four
+// 8-bit values unchanged. A tile (32x32 pixels, 32x16 in the bottom row) has eight picks for each of its cells
+// (4x4 pixels), pick j = 2r + i: row r of the cell, i = 0, 1 from the left. A tile has a HUD record when one of
+// its picks has A above 0; the record then holds all its picks exactly:
+//      0      kHud, | 2 in the bottom row of tiles
+//      1      form (1)
+//      2..3   record length in bytes: 12 + cells + 4m
+//      4..5   m, the picks sent in full
+//      6..7   zero
+//      8..11  check (hudHash, this field counted as zero)
+//     12      the map, one byte for each cell: bit j = pick j is sent in full
+//     ..      the picks sent in full, cell by cell
+// A pick that is not sent equals the pick two pixels to its left (hudBefore; 0 at the tile's left edge); a pick is
+// sent exactly when it differs from that value, so a tile's bytes are fixed by its picks.
+// In the packet the HUD record follows the tile's coarse record (kCoarseHasHud) and the fine record follows it.
+// Room: the coarse records always go, then every HUD record, and the fine records take what is left. When the HUD
+// records do not fit beside the coarse layer, none is sent and no fine record either (kHudAllInterface).
+// Packet header: flags byte 3 = bytes 48..63 are HudFields; 2 = no HUD fields, those bytes zero.
+inline constexpr uint8_t kHud=64,kHudForm=1,kHudRecords=1,kHudAllInterface=2,kHudPicksWithout=4;
+inline constexpr unsigned kHudHeader=12,kHudMaxBytes=kHudHeader+64+512*4;
+inline constexpr uint32_t kHudNotChecked=0xffffffffu;
+using HudPicks=std::vector<uint32_t>;
+inline void hudPickXY(unsigned tile,unsigned cell,unsigned j,uint64_t frame,unsigned& x,unsigned& y) {
+    const unsigned r=j>>1,i=j&1u;
+    x=(tile%120u)*32u+(cell&7u)*4u+2u*i+((r+unsigned(frame))&1u);y=(tile/120u)*32u+(cell>>3)*4u+r;
+}
+inline uint32_t hudHash(std::span<const uint8_t> b,uint64_t frame,unsigned tile) {
+    const unsigned length=unsigned(b.size());uint32_t sum=0;
+    const uint32_t seed=fingerprintMix(uint32_t(frame)^fingerprintMix(uint32_t(frame>>32)^(tile<<13)^length^0x48550001u));
+    for(unsigned i=0;i*4<length;++i){
+        uint32_t w=0;
+        if(i!=2)for(unsigned j=0;j<4&&i*4+j<length;++j)w|=uint32_t(b[i*4+j])<<(8*j);
+        sum+=fingerprintMix(w^seed^(i*0x9e3779b9u));
+    }
+    return fingerprintMix(sum^seed);
+}
+inline uint32_t hudBefore(std::span<const uint32_t> picks,unsigned cell,unsigned j) {
+    return (j&1u)?picks[cell*8u+j-1u]:(cell&7u)?picks[(cell-1u)*8u+j+1u]:0u;
+}
+// picks: cells * 8 values. Empty when no pick has A above 0 (the tile has no record).
+inline Bytes encodeHud(std::span<const uint32_t> picks,unsigned tile,uint64_t frame) {
+    if(tile>=120u*68u||picks.size()!=(tile/120u==67u?32u:64u)*8u)return {};
+    const unsigned cells=unsigned(picks.size())/8u;
+    if(std::none_of(picks.begin(),picks.end(),[](uint32_t p){return (p>>24)!=0;}))return {};
+    Bytes out(kHudHeader+cells,0);unsigned sent=0;
+    for(unsigned c=0;c<cells;++c)for(unsigned j=0;j<8;++j)if(picks[c*8+j]!=hudBefore(picks,c,j)){
+        out[kHudHeader+c]|=uint8_t(1u<<j);put32(out,picks[c*8+j]);++sent;
+    }
+    out[0]=uint8_t(kHud|(cells==32?2u:0u));out[1]=kHudForm;
+    out[2]=uint8_t(out.size());out[3]=uint8_t(out.size()>>8);out[4]=uint8_t(sent);out[5]=uint8_t(sent>>8);
+    const uint32_t check=hudHash(out,frame,tile);
+    for(unsigned i=0;i<4;++i)out[8+i]=uint8_t(check>>(i*8));
+    return out;
+}
+// The length a HUD record claims (b: from its first byte to the end of the tile record); 0 = this cannot be one.
+inline unsigned hudLength(std::span<const uint8_t> b) {
+    if(b.size()<kHudHeader||(b[0]&~2u)!=kHud||b[1]!=kHudForm)return 0;
+    const unsigned length=get16(b,2);
+    return (length>kHudHeader&&length<=b.size()&&!(length&3u))?length:0;
+}
+// b: the record alone. None unless it is the whole, canonical record of this tile and frame.
+inline std::optional<HudPicks> decodeHud(std::span<const uint8_t> b,unsigned tile,uint64_t frame) {
+    if(tile>=120u*68u)return {};
+    const unsigned cells=tile/120u==67u?32u:64u;
+    if(hudLength(b)!=b.size()||b[0]!=(kHud|(cells==32?2u:0u))||b[6]||b[7])return {};
+    const unsigned sent=get16(b,4);
+    if(!sent||b.size()!=kHudHeader+cells+4u*sent||hudHash(b,frame,tile)!=get32(b,8))return {};
+    unsigned marked=0;for(unsigned c=0;c<cells;++c)marked+=unsigned(std::popcount(b[kHudHeader+c]));
+    if(marked!=sent)return {};
+    HudPicks picks(cells*8u,0);unsigned at=kHudHeader+cells;uint32_t seen=0;
+    for(unsigned c=0;c<cells;++c)for(unsigned j=0;j<8;++j){
+        uint32_t value=hudBefore(picks,c,j);
+        if((b[kHudHeader+c]>>j)&1u){const uint32_t v=get32(b,at);at+=4;if(v==value)return {};value=v;}
+        picks[c*8+j]=value;seen|=value>>24;
+    }
+    if(!seen)return {};
+    return picks;
+}
+// Packet bytes 48..63 when the flags byte is 3.
+struct HudFields {
+    // rule 1: in light, finished = scene x (1 - (A/255)^e) + W x M709to2020 x (c/255)^2.2 + 0.00264 nits, as PQ codes;
+    // exponent = e in ten-thousandths, brightness = W in nits. kib: the HUD records' bytes / 1024, rounded up.
+    uint8_t bits=0,form=kHudForm,rule=0;uint16_t brightness=0,tiles=0;uint32_t checkCount=kHudNotChecked;uint16_t exponent=0,kib=0;
+    bool operator==(const HudFields&) const = default;
+};
+// What the console build passes on, and whether it found the game's HUD picture for this frame.
+// picksWithout: the second console build was asked for pick pictures without the HUD (switch value 11 or 12) and
+// found the game's picture without the HUD as well; byte 48 then has kHudPicksWithout, but never together with
+// "all interface" or with the HUD picture not found. check: bytes 56..59, the running total of the console's own
+// check (31 bits), or kHudNotChecked. The defaults are the first build's packet.
+struct HudSource { bool found=true;uint8_t rule=0;uint16_t brightness=0,exponent=0;bool picksWithout=false;uint32_t check=kHudNotChecked; };
+// Canonical EGS5 bytes: base = the 518,400 words; tiles = the fine layer as for
+// encodeFrameFit (an all-zero tile has no fine record). The fingerprint of the
+// words is always written. When the packet would be over the room, fine
+// records are left out by fitThreshold; fails only if the coarse layer alone
+// does not fit.
+inline std::optional<FitFrame> encodeFrame5(std::span<const uint32_t> base,std::span<const Tile> tiles,uint64_t sourceFrame,unsigned capacity=kFrameCapacity) {
+    constexpr unsigned directoryEnd=kFrameHeader+4*(kTiles+1);
+    if(base.size()!=kBaseWords||tiles.size()!=kTiles||capacity>kFrameCapacity)return {};
+    std::vector<Bytes> fine(kTiles),coarse(kTiles);std::vector<uint32_t> lengths(kTiles,0);
+    FitFrame fit;fit.priority.assign(kTiles,0);fit.kept.assign(kTiles,0);uint64_t coarseBytes=0;
+    for(unsigned i=0;i<kTiles;++i){
+        const auto& t=tiles[i];
+        if(t.id!=i||t.ui||t.detail[0].size()!=tileCells(i)*4)return {};
+        bool zero=true;for(const auto& ch:t.detail)for(auto v:ch)zero=zero&&v==0;
+        if(!zero)if(auto record=encodeTile(t,sourceFrame,true,true)){
+            lengths[i]=unsigned(record->size());fit.priority[i]=tilePriority(t,lengths[i],uint32_t(sourceFrame));fine[i]=std::move(*record);
+        }
+        std::array<uint32_t,64> words{};const unsigned cells=tileCells(i);
+        for(unsigned c=0;c<cells;++c)words[c]=base[tileCellIndex(i,c)];
+        auto record=encodeCoarse(std::span(words).first(cells),i,sourceFrame,lengths[i]!=0);
+        if(!record||record->size()+lengths[i]>kMaxTileBytes)return {};
+        coarseBytes+=record->size();coarse[i]=std::move(*record);
+    }
+    if(directoryEnd+coarseBytes>capacity)return {};
+    fit.threshold=fitThreshold(lengths,fit.priority,unsigned(capacity-coarseBytes));
+    fit.wanted=directoryEnd+coarseBytes;for(auto n:lengths)fit.wanted+=n;
+    Bytes out{'E','G','S','5',1,2,3,2};
+    for(unsigned i=0;i<8;++i)out.push_back(uint8_t(sourceFrame>>(i*8)));
+    for(unsigned v:{2560u,1440u,1920u,1080u,kCols,kRows,kTiles,0u})put16(out,uint16_t(v));
+    out.resize(directoryEnd,0);
+    const uint64_t fingerprint=baseFingerprint(base);
+    overwrite32(out,40,uint32_t(fingerprint));overwrite32(out,44,uint32_t(fingerprint>>32));
+    for(unsigned i=0;i<kTiles;++i){
+        overwrite32(out,kFrameHeader+4*i,uint32_t(out.size()));
+        out.insert(out.end(),coarse[i].begin(),coarse[i].end());
+        if(!lengths[i])continue;
+        if(fit.priority[i]<fit.threshold){++fit.omitted;fit.omittedEdge+=fit.priority[i]>=128;continue;}
+        out.insert(out.end(),fine[i].begin(),fine[i].end());++fit.present;fit.kept[i]=1;
+    }
+    overwrite32(out,kFrameHeader+4*kTiles,uint32_t(out.size()));
+    overwrite32(out,32,uint32_t(out.size()));
+    if(out.size()>capacity)return {};
+    overwrite32(out,36,boundCrc(std::span(out).first(directoryEnd),sourceFrame,0xffff));
+    fit.packet=std::move(out);return fit;
+}
+// encodeFrame5 with HUD records. hud: for each tile its picks of this frame (cells * 8), or empty = no pick of
+// the tile has A above 0. The flags byte is 3 and bytes 48..63 are the HUD fields; apart from those and the CRC, a
+// frame without any HUD is encodeFrame5's packet. A tile whose coarse, HUD and fine record together are over
+// kMaxTileBytes sends no fine record (counted as left out).
+inline std::optional<FitFrame> encodeFrame5Hud(std::span<const uint32_t> base,std::span<const Tile> tiles,std::span<const HudPicks> hud,
+                                               uint64_t sourceFrame,HudSource source={},unsigned capacity=kFrameCapacity) {
+    constexpr unsigned directoryEnd=kFrameHeader+4*(kTiles+1);
+    if(base.size()!=kBaseWords||tiles.size()!=kTiles||hud.size()!=kTiles||capacity>kFrameCapacity)return {};
+    std::vector<Bytes> fine(kTiles),coarse(kTiles),layer(kTiles);std::vector<uint32_t> lengths(kTiles,0);std::vector<uint8_t> tooLarge(kTiles,0);
+    FitFrame fit;fit.priority.assign(kTiles,0);fit.kept.assign(kTiles,0);uint64_t coarseBytes=0,fineBytes=0;
+    for(unsigned i=0;i<kTiles;++i){
+        const auto& t=tiles[i];
+        if(t.id!=i||t.ui||t.detail[0].size()!=tileCells(i)*4||(!hud[i].empty()&&hud[i].size()!=tileCells(i)*8))return {};
+        bool zero=true;for(const auto& ch:t.detail)for(auto v:ch)zero=zero&&v==0;
+        if(!zero)if(auto record=encodeTile(t,sourceFrame,true,true)){
+            lengths[i]=unsigned(record->size());fit.priority[i]=tilePriority(t,lengths[i],uint32_t(sourceFrame));fine[i]=std::move(*record);
+        }
+        if(source.found&&!hud[i].empty())layer[i]=encodeHud(hud[i],i,sourceFrame);
+        if(!layer[i].empty()){++fit.hudTiles;fit.hudBytes+=unsigned(layer[i].size());}
+        std::array<uint32_t,64> words{};const unsigned cells=tileCells(i);
+        for(unsigned c=0;c<cells;++c)words[c]=base[tileCellIndex(i,c)];
+        auto record=encodeCoarse(std::span(words).first(cells),i,sourceFrame,lengths[i]!=0,!layer[i].empty());
+        if(!record||record->size()+layer[i].size()>kMaxTileBytes)return {};
+        fineBytes+=lengths[i];
+        if(record->size()+layer[i].size()+lengths[i]>kMaxTileBytes){tooLarge[i]=1;lengths[i]=0;}
+        coarseBytes+=record->size();coarse[i]=std::move(*record);
+    }
+    if(directoryEnd+coarseBytes>capacity)return {};
+    fit.allInterface=directoryEnd+coarseBytes+fit.hudBytes>capacity;
+    // All interface: nothing but the coarse records (the threshold is above every priority).
+    fit.threshold=fit.allInterface?256u:fitThreshold(lengths,fit.priority,unsigned(capacity-coarseBytes-fit.hudBytes));
+    fit.wanted=directoryEnd+coarseBytes+fit.hudBytes+fineBytes;
+    Bytes out{'E','G','S','5',1,3,3,2};
+    for(unsigned i=0;i<8;++i)out.push_back(uint8_t(sourceFrame>>(i*8)));
+    for(unsigned v:{2560u,1440u,1920u,1080u,kCols,kRows,kTiles,0u})put16(out,uint16_t(v));
+    out.resize(directoryEnd,0);
+    const uint64_t fingerprint=baseFingerprint(base);
+    overwrite32(out,40,uint32_t(fingerprint));overwrite32(out,44,uint32_t(fingerprint>>32));
+    out[48]=!source.found?0:fit.allInterface?kHudAllInterface:uint8_t(kHudRecords|(source.picksWithout?kHudPicksWithout:0));out[49]=kHudForm;out[50]=source.rule;
+    out[52]=uint8_t(source.brightness);out[53]=uint8_t(source.brightness>>8);out[54]=uint8_t(fit.hudTiles);out[55]=uint8_t(fit.hudTiles>>8);
+    overwrite32(out,56,source.check);overwrite32(out,60,uint32_t(source.exponent)|(uint32_t((fit.hudBytes+1023u)/1024u)<<16));
+    for(unsigned i=0;i<kTiles;++i){
+        overwrite32(out,kFrameHeader+4*i,uint32_t(out.size()));
+        out.insert(out.end(),coarse[i].begin(),coarse[i].end());
+        if(!fit.allInterface)out.insert(out.end(),layer[i].begin(),layer[i].end());
+        if(fine[i].empty())continue;
+        if(tooLarge[i]||fit.priority[i]<fit.threshold){++fit.omitted;fit.omittedEdge+=fit.priority[i]>=128;continue;}
+        out.insert(out.end(),fine[i].begin(),fine[i].end());++fit.present;fit.kept[i]=1;
+    }
+    overwrite32(out,kFrameHeader+4*kTiles,uint32_t(out.size()));
+    overwrite32(out,32,uint32_t(out.size()));
+    if(out.size()>capacity)return {};
+    overwrite32(out,36,boundCrc(std::span(out).first(directoryEnd),sourceFrame,0xffff));
+    fit.packet=std::move(out);return fit;
+}
+// hudState: no HUD at this frame's picks of the tile; its picks, read; a HUD record that failed (the tile keeps
+// the last good HUD); a HUD record that is not in the packet (all interface); the coarse record failed.
+enum : uint8_t { kHudStateNone=0,kHudStatePicks=1,kHudStateBad=2,kHudStateLeftOut=3,kHudStateNoCoarse=4 };
+struct DecodedFrame5 {
+    uint64_t sourceFrame=0,fingerprint=0;
+    std::vector<uint32_t> base;              // 518,400 words; the cells of a tile whose coarse record failed stay 0
+    std::vector<uint8_t> coarseOk;           // per tile
+    std::vector<std::optional<Tile>> fine;   // per tile; none: no refinement, left out, or failed its check
+    std::vector<uint8_t> fineLeftOut;        // per tile: it has a refinement and the packet had no room for it
+    unsigned rejectedCoarse=0,rejectedFine=0,leftOut=0,present=0;
+    // HUD. hudKnown: the flags byte is 3 and hudFields holds bytes 48..63. Per tile: hudState, and hud = its picks
+    // when hudState is kHudStatePicks. What the PC does with each state is in docs/data-format.md.
+    bool hudKnown=false;HudFields hudFields;
+    std::vector<uint8_t> hudState;std::vector<HudPicks> hud;
+    unsigned hudPresent=0,rejectedHud=0,hudLeftOut=0;
+    bool baseOk=false;                       // every coarse record read and the words give the packet's fingerprint
+};
+// The header and directory of an EGS5 packet; the frame number is the packet's own.
+inline bool validateFrameEnvelope5(std::span<const uint8_t> b) {
+    constexpr unsigned directoryEnd=kFrameHeader+4*(kTiles+1);
+    if(b.size()<directoryEnd||b.size()>kFrameCapacity||b[0]!='E'||b[1]!='G'||b[2]!='S'||b[3]!='5'||b[4]!=1||(b[5]!=2&&b[5]!=3)||b[6]!=3||b[7]!=2)return false;
+    uint64_t frame=0;for(unsigned i=0;i<8;++i)frame|=uint64_t(b[8+i])<<(i*8);
+    if(get16(b,16)!=2560||get16(b,18)!=1440||get16(b,20)!=1920||get16(b,22)!=1080||get16(b,24)!=kCols||get16(b,26)!=kRows||get16(b,28)!=kTiles||get16(b,30)||get32(b,32)!=b.size())return false;
+    if(b[5]==2){for(unsigned i=48;i<kFrameHeader;++i)if(b[i])return false;}
+    else if((b[48]&~7u)||(b[48]&3u)==3u||b[49]!=kHudForm||b[51]||get16(b,54)>kTiles)return false;
+    Bytes header(b.begin(),b.begin()+directoryEnd);const uint32_t crc=get32(header,36);overwrite32(header,36,0);
+    if(boundCrc(header,frame,0xffff)!=crc||get32(b,kFrameHeader)!=directoryEnd||get32(b,kFrameHeader+4*kTiles)!=b.size())return false;
+    for(unsigned i=0;i<kTiles;++i){const unsigned start=get32(b,kFrameHeader+4*i),end=get32(b,kFrameHeader+4*(i+1));
+        if(start<directoryEnd||end<start||end>b.size()||end-start<kCoarseHeader||end-start>kMaxTileBytes)return false;}
+    return true;
+}
+inline std::optional<DecodedFrame5> decodeFrame5(std::span<const uint8_t> b) {
+    if(!validateFrameEnvelope5(b))return {};
+    DecodedFrame5 out;
+    for(unsigned i=0;i<8;++i)out.sourceFrame|=uint64_t(b[8+i])<<(i*8);
+    out.fingerprint=uint64_t(get32(b,40))|(uint64_t(get32(b,44))<<32);
+    out.base.assign(kBaseWords,0);out.coarseOk.assign(kTiles,0);out.fine.resize(kTiles);out.fineLeftOut.assign(kTiles,0);
+    out.hudKnown=b[5]==3;out.hudState.assign(kTiles,kHudStateNone);out.hud.resize(kTiles);
+    if(out.hudKnown)out.hudFields=HudFields{b[48],b[49],b[50],get16(b,52),get16(b,54),get32(b,56),get16(b,60),get16(b,62)};
+    const bool hudRecords=out.hudKnown&&(out.hudFields.bits&kHudRecords),allInterface=out.hudKnown&&(out.hudFields.bits&kHudAllInterface);
+    for(unsigned i=0;i<kTiles;++i){
+        const unsigned start=get32(b,kFrameHeader+4*i),end=get32(b,kFrameHeader+4*(i+1));
+        const auto record=b.subspan(start,end-start);
+        const auto coarse=decodeCoarse(record,out.sourceFrame,i,out.hudKnown);
+        // Without its coarse record a tile has no length for it either: nothing of the tile is used.
+        if(!coarse){++out.rejectedCoarse;out.hudState[i]=kHudStateNoCoarse;continue;}
+        out.coarseOk[i]=1;
+        for(unsigned c=0;c<coarse->cells;++c)out.base[tileCellIndex(i,c)]=coarse->words[c];
+        auto rest=record.subspan(coarse->bytes);
+        if(coarse->hasHud){
+            // All interface: the record was left out with every fine record. Otherwise it is here, in front of the
+            // fine record; when it fails, the fine record cannot be found either (its place is the HUD record's length).
+            if(allInterface&&rest.empty()){out.hudState[i]=kHudStateLeftOut;++out.hudLeftOut;}
+            else {
+                const unsigned n=(hudRecords&&!rest.empty())?hudLength(rest):0u;
+                auto picks=n?decodeHud(rest.first(n),i,out.sourceFrame):std::nullopt;
+                if(!picks){out.hudState[i]=kHudStateBad;++out.rejectedHud;if(!rest.empty()&&coarse->hasFine)++out.rejectedFine;else if(coarse->hasFine){out.fineLeftOut[i]=1;++out.leftOut;}continue;}
+                out.hud[i]=std::move(*picks);out.hudState[i]=kHudStatePicks;++out.hudPresent;rest=rest.subspan(n);
+            }
+        }
+        if(rest.empty()){if(coarse->hasFine){out.fineLeftOut[i]=1;++out.leftOut;}continue;}
+        auto tile=coarse->hasFine?decodeTile(rest,out.sourceFrame,uint16_t(i)):std::nullopt;
+        if(tile&&(tile->ui||!(rest[2]&kLayout2)||tile->detail[0].size()!=coarse->cells*4))tile.reset();
+        if(!tile){++out.rejectedFine;continue;}
+        out.fine[i]=std::move(tile);++out.present;
+    }
+    out.baseOk=!out.rejectedCoarse&&baseFingerprint(out.base)==out.fingerprint;
+    return out;
+}
+
+// ---- Data picture header, version 5 -----------------------------------------
+// Top row, x = 0..95, one bit per pixel, most significant first:
+// magic 8 (0xD7) | version 4 (5) | bits per pixel 4 (8) | grid 12+12 (960, 540) |
+// buffers 13+13 (2560, 1440) | lead 2 (1: the data belongs to the game pictures
+// that follow) | 1101 | frame counter 8 | place in the group 2 (1) | data
+// pictures per group 2 (1) | mode 2 | zero 2 | CRC-8 (polynomial 0x07) over the
+// 88 bits before it. Mode: 0 one game picture follows, the game's own; 1 one
+// pieces picture, table picks; 2 one pieces picture, table soft; 3 two pick
+// pictures, A then B.
+struct HeaderV5 { uint8_t counter=0,mode=0;bool operator==(const HeaderV5&) const = default; };
+inline std::array<uint8_t,96> encodeHeaderV5(HeaderV5 h) {
+    std::array<uint8_t,96> bits{};unsigned at=0;
+    const auto put=[&](unsigned v,unsigned n){for(unsigned i=0;i<n;++i)bits[at++]=uint8_t((v>>(n-1-i))&1u);};
+    put(0xd7,8);put(5,4);put(8,4);put(960,12);put(540,12);put(2560,13);put(1440,13);put(1,2);put(13,4);
+    put(h.counter,8);put(1,2);put(1,2);put(h.mode&3u,2);put(0,2);
+    uint8_t crc=0;for(unsigned i=0;i<88;++i){crc^=uint8_t(bits[i]<<7);crc=(crc&128)?uint8_t((crc<<1)^7):uint8_t(crc<<1);}
+    put(crc,8);return bits;
+}
+// The same 96 bits as the three 32-bit words the console writes (word 0 holds x = 0..31, its top bit first).
+inline std::array<uint32_t,3> headerV5Words(HeaderV5 h) {
+    const auto bits=encodeHeaderV5(h);std::array<uint32_t,3> words{};
+    for(unsigned i=0;i<96;++i)words[i/32]|=uint32_t(bits[i])<<(31-i%32);
+    return words;
+}
+// bits: 96 values, each 0 or 1.
+inline std::optional<HeaderV5> decodeHeaderV5(std::span<const uint8_t> bits) {
+    if(bits.size()!=96)return {};
+    const auto num=[&](unsigned at,unsigned n){unsigned v=0;for(unsigned i=0;i<n;++i)v=(v<<1)|(bits[at+i]&1u);return v;};
+    if(num(0,8)!=0xd7||num(8,4)!=5||num(12,4)!=8||num(16,12)!=960||num(28,12)!=540||num(40,13)!=2560||num(53,13)!=1440||num(66,2)!=1||num(68,4)!=13||num(80,2)!=1||num(82,2)!=1||num(86,2))return {};
+    uint8_t crc=0;for(unsigned i=0;i<88;++i){crc^=uint8_t((bits[i]&1u)<<7);crc=(crc&128)?uint8_t((crc<<1)^7):uint8_t(crc<<1);}
+    if(crc!=num(88,8))return {};
+    return HeaderV5{uint8_t(num(72,8)),uint8_t(num(84,2))};
 }
 }

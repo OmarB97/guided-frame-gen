@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 /* host_test.c -- host tests for the trigger's decision rules. Build: cc -Wall -Wextra -Werror host_test.c trigger_core.c */
 #include <stdio.h>
 #include <string.h>
@@ -63,7 +63,7 @@ static void test_setting_values(void) {
     CHECK(trig_hfr_from_read(-2141388800, TRIG_HFR_RAW_AUTOMATIC) == TRIG_HFR_UNREADABLE);  /* error code */
     CHECK(trig_hfr_from_read(1, TRIG_HFR_RAW_OFF) == TRIG_HFR_UNREADABLE);
     CHECK(TRIG_HFR_RAW_AUTOMATIC != TRIG_HFR_RAW_OFF);
-    /* Read on a PS5 Pro (system software 13.60), 1 Dec 2026: raw 0 with the screen on Automatic, raw 1 after switching to Off. */
+    /* Read on a PS5 Pro (system software 13.60): raw 0 with the screen on Automatic, raw 1 after switching to Off. */
     CHECK(trig_hfr_from_read(0, 0) == TRIG_HFR_ON);
     CHECK(trig_hfr_from_read(0, 1) == TRIG_HFR_OFF);
 }

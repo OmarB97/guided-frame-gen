@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // The screen-text finder runs on a thread of its own (ExtGuideUiMaskWorker.h), so the capture callback never waits for it.
 //
 // The callback hands each game picture over and takes, without waiting, the mask the finder made of the picture before:

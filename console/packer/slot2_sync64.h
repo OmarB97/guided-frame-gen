@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // GFX10 DS permute stays inside each 32-lane half of a wave64. Reduce
 // each half in parallel, then exchange its total through LDS and a real
 // workgroup barrier. Never ask DS permute to read the other half.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2026 quietsilicon
+# SPDX-FileCopyrightText: Copyright 2026 OmarB97
 """Build and check the numeric profile blocks.
 
 The ids in BUILT_IDS are built in this release: the 60 Hz code family except `standard`, and `1080p120-40fps` (the
@@ -20,8 +20,8 @@ PROFILE_IDS = ('standard', 'standard-v2', 'standard-v2-sdr',
                'standard-sdr-six-bit', '1080p60-sdr-six-bit',
                '2160p60-sdr-six-bit')
 # What this release builds. `standard` (format v1: no header, so the PC cannot see which game picture a data
-# picture belongs to) was replaced by `standard-v2` on 28 Nov 2026 and is defined here only as the reference
-# the first packer program is checked against. The three `1080p120-stage` ids were never built for release.
+# picture belongs to) is defined here but not built: `standard-v2` takes its place. The three `1080p120-stage`
+# ids are not built for release either.
 NOT_BUILT = ('standard', '1080p120-stage1', '1080p120-stage2-once', '1080p120-stage2-twobank')
 BUILT_IDS = tuple(p for p in PROFILE_IDS if p not in NOT_BUILT)
 PROFILE_MAGIC = 0x3250444D

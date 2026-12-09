@@ -1,0 +1,165 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: OmarB97 <21279036+OmarB97@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 00:00:00 +0000
+Subject: [PATCH 8/9] cheats: a "value" cheat writes nothing, 0 included,
+ unless the version lock passes; four smaller points
+
+Five points on the value mode.
+1. No write of any kind by a value cheat unless the game's code is loaded and the file's version lock passes
+   (cd_value_may_write, in beat_value_set_locked for the set, its fall-back to 0, and so for the watchdog). On
+   another or an unknown game version the byte is not ours; before, the watchdog and a refused or zero value
+   could put 00 into it.
+2. The watchdog acts only on a byte that holds one of the cheat's numbers (cd_value_tick_clears) and logs and
+   counts an off only when 0 really went in.
+3. A value in force no longer makes the heartbeat reply's state "on": that word stays with the hold cheats.
+4. A heartbeat body that does not fit the buffer is read as one without the field, never as a number cut short.
+5. A value cheat of a bad shape has its maximum set to 0 with the "never goes on" mark.
+Self-tests for the two new decisions; the test fails when the lock is ignored.
+---
+ payload/include/cheats_daily.h        | 13 +++++++
+ payload/src/cheats.c                  | 55 +++++++++++++++++----------
+ payload/tests/cheats_daily_selftest.c |  7 ++++
+ 3 files changed, 55 insertions(+), 20 deletions(-)
+
+diff --git a/payload/include/cheats_daily.h b/payload/include/cheats_daily.h
+index 3919b0a..a6835c3 100644
+--- a/payload/include/cheats_daily.h
++++ b/payload/include/cheats_daily.h
+@@ -246,4 +246,17 @@ static inline int cd_value_cur_ok(int cur, int max) {
+     return cur >= 0 && cur <= max;
+ }
+ 
++/* A value cheat may touch its byte at all, to set a number or to put 0 back, only when the game's code is
++ * loaded and the file's version lock passes. With another or an unknown game version nothing is written, 0
++ * included: there the byte is whatever that build keeps in it, and no helper ever wrote a value into it. */
++static inline int cd_value_may_write(int code_loaded, int lock_ok) {
++    return code_loaded && lock_ok;
++}
++
++/* When the beat is lost the watchdog puts 0 back only into a byte that holds one of the cheat's own numbers
++ * (1..max): 0 needs nothing, anything else (or a byte that cannot be read, -1) is not ours. */
++static inline int cd_value_tick_clears(int cur, int max) {
++    return cur >= 1 && cur <= max;
++}
++
+ #endif /* PS5UPLOAD_CHEATS_DAILY_H */
+diff --git a/payload/src/cheats.c b/payload/src/cheats.c
+index 6e26395..96669f8 100644
+--- a/payload/src/cheats.c
++++ b/payload/src/cheats.c
+@@ -1072,6 +1072,7 @@ static int parse_json_file(const char *json, size_t json_len,
+                 cheat_parse_hex(m->mem[0].off_str, fb, 4) != 1 || fb[0] != 0)
+                 m->need_bad = 1;
+         }
++        if (m->need_bad) m->val_max = 0; /* a cheat that never goes on is not a value cheat anywhere */
+ 
+         mod_idx++;
+         p = mod_end;
+@@ -3615,23 +3616,33 @@ static int beat_value_cur_locked(pid_t pid, intptr_t base, const cheat_mod_t *m)
+     return cur;
+ }
+ 
+-/* Put value cheat `m` at `v` (0 turns it off). A v the requirements or the game refuse leaves the
+- * byte at 0 instead. Returns the byte in force, `why` filled when something was refused. */
++/* Put value cheat `m` at `v` (0 turns it off). NOTHING is written, 0 included, unless the game's code is
++ * loaded and the file's version lock passes (cd_value_may_write): on another or an unknown game version the
++ * byte is not ours. With the lock passed, a v the requirements or the game refuse leaves the byte at 0
++ * instead. Returns the byte in force (0 when nothing was written); *wrote: the game was written (or already
++ * held what was asked); `why` filled when a number above 0 was refused. */
+ static int beat_value_set_locked(pid_t pid, intptr_t base, const char *title, cheat_mod_t *m, int v,
+-                                 char *why, size_t why_cap) {
++                                 int *wrote, char *why, size_t why_cap) {
+     char err[192] = "";
+     intptr_t mb = beat_base(pid, base, m);
+-    int rc = mb > 0 ? 0 : -1;
+-    if (rc != 0) snprintf(err, sizeof err, "the game's code is not loaded yet");
+-    if (rc == 0 && v > 0 && lock_refuses(pid, title, m, err, sizeof err) != 0) rc = -1;
++    int rc;
++    if (wrote) *wrote = 0;
++    if (mb <= 0) snprintf(err, sizeof err, "the game's code is not loaded yet");
++    if (!cd_value_may_write(mb > 0, mb > 0 && lock_refuses(pid, title, m, err, sizeof err) == 0)) {
++        if (v > 0 && why && why[0] == '\0') snprintf(why, why_cap, "%s: %s", m->name, err);
++        return 0;
++    }
+     m->val_set = v;
+-    if (rc == 0) rc = apply_mod_locked(pid, mb, m, v > 0, NULL, 0, NULL, err, sizeof err);
+-    if (rc == 0) return v;
++    rc = apply_mod_locked(pid, mb, m, v > 0, NULL, 0, NULL, err, sizeof err);
++    if (rc == 0) {
++        if (wrote) *wrote = 1;
++        return v;
++    }
+     if (why && why[0] == '\0') snprintf(why, why_cap, "%s: %s", m->name, err);
+-    if (v > 0 && mb > 0) {
++    if (v > 0) {
+         char e2[192] = "";
+         m->val_set = 0;
+-        (void)apply_mod_locked(pid, mb, m, 0, NULL, 0, NULL, e2, sizeof e2);
++        if (apply_mod_locked(pid, mb, m, 0, NULL, 0, NULL, e2, sizeof e2) == 0 && wrote) *wrote = 1;
+     }
+     return 0;
+ }
+@@ -3688,8 +3699,8 @@ static const char *beat_pass_locked(pid_t pid, intptr_t base, const char *title,
+                     int fresh = alive && cd_beat_fresh(now, g_beat.last_ms, m->beat_ms);
+                     int has = body && cd_beat_field(body, m->beat_field, &fv);
+                     int want = watched ? cd_value_want(engine, m->enabled, fresh, alive, has, fv, m->val_max) : 0;
+-                    int got = beat_value_set_locked(pid, base, title, m, want, why, why_cap);
+-                    if (got > 0) on = 1;
++                    /* the reply's state word stays with the hold cheats: a value in force does not make it "on" */
++                    int got = beat_value_set_locked(pid, base, title, m, want, NULL, why, why_cap);
+                     if (first_v) g_beat.value = got;
+                     first_v = 0;
+                     first_w = why && why[0] ? 0 : first_w;
+@@ -3777,7 +3788,8 @@ int cheats_heartbeat(const char *title_id, int alive, int gta, int beat, uint64_
+                      const char *body, size_t body_n, char *out, size_t out_cap) {
+     char rg[MAX_TITLE_ID] = "", why[256] = "", esc[600], jb[1024];
+     if (!body) body_n = 0;
+-    if (body_n >= sizeof jb) body_n = sizeof jb - 1; /* a heartbeat is a few dozen bytes */
++    if (body_n >= sizeof jb) body_n = 0; /* a heartbeat is a few dozen bytes; one that does not fit is read as
++                                          * one without the field, never as a number cut short */
+     if (body_n) memcpy(jb, body, body_n);
+     jb[body_n] = '\0';
+     int prev_value;
+@@ -3836,14 +3848,17 @@ static void beat_tick(void) {
+         if (g_beat.n_hold && !cd_beat_fresh(mono_ms(), g_beat.last_ms, g_beat.window_ms))
+             for (int i = 0; i < g_beat.n_hold; i++) {
+                 cheat_mod_t *h = g_beat.hold[i];
+-                if (h->val_max > 0) { /* a value cheat goes to 0 */
+-                    if (beat_value_cur_locked(pid, base, h) > 0) {
++                if (h->val_max > 0) { /* a value cheat goes to 0: only a byte that holds one of its numbers */
++                    if (cd_value_tick_clears(beat_value_cur_locked(pid, base, h), h->val_max)) {
+                         char w[64] = "x";
+-                        (void)beat_value_set_locked(pid, base, g_beat.title, h, 0, w, sizeof w);
+-                        g_beat.value = 0;
+-                        g_beat.offs++;
+-                        fprintf(stderr, "[cheats] %s %s: %s, value 0\n", g_beat.title, h->name,
+-                                g_beat.last_ms ? "no heartbeat" : "no heartbeat yet");
++                        int wrote = 0;
++                        (void)beat_value_set_locked(pid, base, g_beat.title, h, 0, &wrote, w, sizeof w);
++                        if (wrote) { /* said and counted only when 0 really went in */
++                            g_beat.value = 0;
++                            g_beat.offs++;
++                            fprintf(stderr, "[cheats] %s %s: %s, value 0\n", g_beat.title, h->name,
++                                    g_beat.last_ms ? "no heartbeat" : "no heartbeat yet");
++                        }
+                     }
+                     continue;
+                 }
+diff --git a/payload/tests/cheats_daily_selftest.c b/payload/tests/cheats_daily_selftest.c
+index 945d1f8..a26b8ce 100644
+--- a/payload/tests/cheats_daily_selftest.c
++++ b/payload/tests/cheats_daily_selftest.c
+@@ -157,6 +157,13 @@ static void test_value(void) {
+     CHECK(cd_value_want(1, 1, cd_beat_fresh(20000, 16000, 3000), 1, 1, 3, 4) == 0);
+     /* the byte in the game: 0..max is ours, anything else is refused */
+     CHECK(cd_value_cur_ok(0, 4) && cd_value_cur_ok(4, 4) && !cd_value_cur_ok(5, 4) && !cd_value_cur_ok(0xCC, 4));
++    /* nothing is written, 0 included, unless the game's code is loaded AND the version lock passes */
++    CHECK(cd_value_may_write(1, 1));
++    CHECK(!cd_value_may_write(1, 0));  /* another or an unknown game version: the lock must not be ignored */
++    CHECK(!cd_value_may_write(0, 1) && !cd_value_may_write(0, 0));
++    /* a lost beat puts 0 back only into a byte holding one of the cheat's own numbers */
++    CHECK(!cd_value_tick_clears(0, 6) && cd_value_tick_clears(1, 6) && cd_value_tick_clears(6, 6));
++    CHECK(!cd_value_tick_clears(7, 6) && !cd_value_tick_clears(0xCC, 6) && !cd_value_tick_clears(-1, 6));
+     /* a cheat with "_heartbeat_max": 6 follows every number 1 to 6 and treats 7 and more as 0; the byte it finds
+      * may hold 0 to 6 */
+     CHECK(cd_value_max(6) == 6);

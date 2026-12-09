@@ -1,9 +1,34 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 #define P_INLINE static inline __attribute__((always_inline))
 #define P_PARAMS __global const uint* blocks,__constant const uint* shifts,__global uint* packet,__local uint* scratch,
 #define P_ARGS blocks,shifts,packet,scratch,
 #include "slot2_sync64.h"
+#ifdef S2_TWO_PICKS
+#define P_EGS5 1
+#endif
+#ifdef S2_HUD
+/* The build that also sends HUD records. The three numbers are only passed on, in the packet header: the rule the
+ * game lays its HUD on with, the HUD's white in nits, the exponent in ten-thousandths (docs/data-format.md). */
+#define P_HUD 1
+#ifdef S2_SCENE
+#define P_SCENE 1
+/* The most HUD pixels the pieces pass's check may count as off in one frame for that frame's pick pictures to go
+ * without the HUD (byte 48 bit 2). The TV app's own limit (extguide.ini hudchecklimit) is the same number. */
+#ifndef S2_CHECK_LIMIT
+#define S2_CHECK_LIMIT 6000
+#endif
+#define P_CHECK_LIMIT ((uint)S2_CHECK_LIMIT)
+#endif
+#ifndef S2_HUD_RULE
+#define S2_HUD_RULE 1
+#define S2_HUD_WHITE 260
+#define S2_HUD_EXPONENT 6600
+#endif
+#define P_HUD_RULE S2_HUD_RULE
+#define P_HUD_WHITE S2_HUD_WHITE
+#define P_HUD_EXPONENT S2_HUD_EXPONENT
+#endif
 #define B_LOAD(p) blocks[(p)/4u]
 #define P_LOAD(p) packet[(p)/4u]
 #define P_STORE(p,v) (packet[(p)/4u]=(v))

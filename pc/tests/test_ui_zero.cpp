@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // Screen items do not move (ExtGuideUiZero.h, the CPU copy of shaders/ExtGuideUiZero.hlsl).
 //
 // The game's motion has no screen items in it: under a panel or a map it carries the scene's motion, and frame

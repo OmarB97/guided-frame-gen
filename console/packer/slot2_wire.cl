@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // One byte per gray pixel; the first 352 pixels retain a CRC-protected
 // version-4 transport header and the full 256-level calibration ramp.
 __attribute__((reqd_work_group_size(8,8,1)))

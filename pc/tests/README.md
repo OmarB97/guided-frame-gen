@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- SPDX-FileCopyrightText: Copyright 2026 quietsilicon -->
+<!-- SPDX-FileCopyrightText: Copyright 2026 OmarB97 -->
 # PC receiver tests
 
 The standalone detail codec ships in this project. From this directory, `python run_receiver_tests.py --codec-only` builds and runs its round-trip tests with Python 3 and a C++20 compiler. The full suite builds against a Veyra source tree with the patch in [`../veyra-patches`](../veyra-patches) applied ([how to apply it](../README.md#build)). It also checks that the tree's detail codec is the reference copy byte for byte and that the encoder and packet headers shared with the console build carry the same code, allowing for checkout line endings and comment wording.
@@ -12,7 +12,7 @@ With Python 3 and a C++20 compiler, run the following from this directory. On Wi
 python run_receiver_tests.py <patched-veyra-source>
 ```
 
-The runner builds eighteen programs in a temporary directory (twenty-two with `--p010`). It checks picture timing, header offsets, repeat handling, base and detail matching, camera alignment, the event recorder, freeze detection, and the rules for unreadable or scaled data pictures. Six small traces in `traces/` replay recorded capture sequences through the 40 fps delivery rules. A trace holds one line of numbers per capture sample (what kind of picture it was, its header counter and lead, what the reader made of it, a fingerprint of the base data) and no picture content. `../tools/capture_trace.cpp` writes one from a raw dump.
+The runner builds nineteen programs in a temporary directory (twenty-three with `--p010`). It checks picture timing, header offsets, repeat handling, base and detail matching, camera alignment, the event recorder, freeze detection, and the rules for unreadable or scaled data pictures. Six small traces in `traces/` replay recorded capture sequences through the 40 fps delivery rules. A trace holds one line of numbers per capture sample (what kind of picture it was, its header counter and lead, what the reader made of it, a fingerprint of the base data) and no picture content. `../tools/capture_trace.cpp` writes one from a raw dump.
 
 | Trace | Where it comes from | What it pins down |
 | --- | --- | --- |

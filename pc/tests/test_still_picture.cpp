@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // A picture at rest is not a paused game.
 //
 // When the game sends no motion at all (a paused world behind its menus) the data says nothing about a picture that

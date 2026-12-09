@@ -1,169 +1,54 @@
-<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- SPDX-FileCopyrightText: Copyright 2026 quietsilicon -->
 # Setup
 
-This is a source drop, not an installer. You build three things: the PS5Upload helper with five patches, one cheat
-file, and Veyra with one patch. Read [known-limits.md](known-limits.md) first.
+This is the long version of the steps on the front page. You do the install part once and the last part every time you play. Have a look at [known-limits.md](known-limits.md) before you start.
 
-Pick the row that matches your capture card and screen. The helper, the Veyra patch and most steps are the same for
-all three; what differs is the console's output setting, which cheat file you copy, and one settings file on the PC.
+## What you need
 
-| Your capture card and screen do | Console output | Game | You see | Also needed | Go to |
-|---|---|---|---|---|---|
-| 1080p at 120 Hz | 1080p, 120 Hz | 40 fps | 120 pictures a second | the public fps unlocker | [40 fps at 120 Hz](#40-fps-at-120-hz) |
-| 1080p at 60 Hz | 1080p, 60 Hz | 30 fps | 60 pictures a second | nothing more | steps 0 to 5, with profile `1080p60` |
-| 1440p at 60 Hz | 1440p, 60 Hz | 30 fps | 60 pictures a second | nothing more | steps 0 to 5, with profile `standard-v2` |
+- A jailbroken PS5 Pro with [PS5Upload](https://github.com/phantomptr/ps5upload) and its cheats already working. I'm on firmware 13.60. Other firmware should be fine if PS5Upload's cheats run on it, I just haven't tried.
+- GTA VI 01.002.001 or 01.002.002. There's a cheat file for each. I play on 01.002.002, and the 01.002.001 file hasn't run on a console yet.
+- The [fps unlocker](https://github.com/HSgod/ps5-fpsunlocker-gta6). I run v1.21. If yours is newer, read step 3 first.
+- A capture card that gives Windows 1920x1080 at 119.88 Hz in P010 and leaves the image alone. I use an Elgato 4K X. For other cards see [capture-cards.md](capture-cards.md).
+- A Windows PC with an RTX card that offers frame generation at 3X in Veyra. Mine is an RTX 5090 on Windows 11, and that's the only PC this has run on.
+- A 4K 120 Hz TV or monitor plugged into the PC. The console's HDMI cable goes to the capture card and nowhere else.
+- A network connection between the PC and the console. The PC has to reach the helper on port 9180.
 
-The first two rows have run on a console with this tree's build, the third with an earlier build
-([profiles.md](profiles.md) says what ran and when).
-Steps 0 to 5 are written for 1440p. For 1080p at 60 Hz: the capture card must give the PC 1920x1080 at 59.94 Hz, the
-console's Resolution is 1080p with 120 Hz Output off, and the cheat file is the `1080p60` one. The game's own motion
-and depth buffers stay 2560x1440 in every profile.
-
-## 0. What must be true before you start
-
-- A jailbroken PS5 Pro on which you already run [PS5Upload](https://github.com/phantomptr/ps5upload) and its cheats.
-- GTA VI installed, version **01.002.001**: every address is for that version. 01.002.002 is a newer version label of
-  the game; our files with that label have not run on a console.
-- A capture card that gives the PC **2560x1440, 59.94 Hz, P010 (10-bit)** exactly as the console sends it: no scaling,
-  no colour conversion, no frame dropping. Tested: Elgato 4K X. That is for the 1440p profiles; the others are in
-  [profiles.md](profiles.md).
-- A Windows PC with an NVIDIA GPU that supports DLSS frame generation, able to build
-  [Veyra](https://github.com/Likely7/Veyra-NRVideo) from source.
-- Your TV or monitor is connected **to the PC**. The console's HDMI goes only to the capture card.
+The base PS5, 60 Hz TVs and capture cards, a 30 fps mode for the Pro and SDR are planned for 2.1. If you're on 60 Hz right now, 1.0.2 still does 30 to 60 on a Pro.
 
 ## 1. Console settings
 
-- Video output resolution: **1440p** (or the size of your profile). HDR on for an HDR profile.
-  For an `-sdr` profile, switch HDR off before the game starts, never while it runs.
-- **HDCP off** (Settings > System > HDMI > Enable HDCP), or the capture card gets no picture. Some apps refuse to start with HDCP off;
-  switch it back on when you need them.
+Under Settings > Screen and Video > Video Output:
 
-## 2. Helper
+- Resolution 1080p
+- 120 Hz Output Automatic
+- HDR on
 
-1. Check out PS5Upload at tag `v12.6.46`.
-2. Apply the five patches from [`helper-patches`](../helper-patches) in order (`git am helper-patches/*.patch`).
-3. Build and load the helper the way PS5Upload's own documentation describes.
-4. The PC must be able to reach the helper on the network (port 9180), so allow network access to the helper's interface
-   in PS5Upload. While it captures, the PC app sends a heartbeat to `<console>:9180/api/cheats/heartbeat` once a
-   second, and that heartbeat is what turns the data on.
+Under Settings > System > HDMI, turn Enable HDCP off. The capture card gets no image with it on. Some apps won't start with HDCP off, so switch it back on when you need them.
 
-**Do this before step 3.** A stock helper does not know the safety keys in the cheat file. It would switch every part on
-at game start, heartbeat or not.
+Leave Resolution at 1080p while the data is on. The PC can't read the data at any other size.
 
-## 3. Cheat file
+It runs in HDR all the way to the TV. There's no SDR mode in 2.0. SDR is coming in 2.1.
 
-Build the cheat files from source. One file is made per profile; for 1440p with HDR use `..._standard-v2.json` (data
-format v2 with header, frame counter and level ramp). The other profiles are listed in [profiles.md](profiles.md).
+## 2. The helper
 
-```
-cd console/stub        && python3 build.py                    # needs clang, ld.lld, objdump, llvm-mc
-cd ../cheat-file       && python3 build_cheat_file.py build   # writes one file per profile to out/
-```
+The helper is the part of PS5Upload that runs on the console. This project needs its own build of it.
 
-`build.py` prints whether your build matches the published one byte for byte. It does with LLVM 23.1.2; another clang
-version gives different code bytes, and then your files differ from the published ones. The published hashes are in
-`console/stub/README.md`.
+1. Download `ps5upload.elf` from the release page. It's PS5Upload v12.6.46 with nine small patches to its cheat engine, already built.
+2. Load it in place of the stock helper, the same way you load the stock one.
+3. If the PS5Upload app shows a notice that the helper is out of date, don't press "Update helper". That button swaps this helper for the app's stock one, and this project doesn't work with the stock one. The notice shows up whenever the app is newer than v12.6.46, and the current app is. The app doesn't replace the helper by itself.
+4. In PS5Upload, allow network access to the helper so the PC can reach it on port 9180.
 
-Copy ONE file to the console, over FTP, as `/data/ps5upload/cheats/json/PPSA38500_01.002.001_motiondata.json`.
-Never two: they write to the same places in the game. The game must be closed while you change the file; the helper
-reads it when the game starts. The helper takes every `.json` in that folder whose name starts with the title id
-followed by `_` or `.` (`PPSA38500_...`); the rest of the name is free, and the game version is checked from inside
-the file, not from its name. All our runs had exactly one `.json` for GTA VI in that folder.
+Do this before you copy the cheat file. The stock helper doesn't know the cheat file's safety switches and would turn every part of it on when the game starts, whether a PC is listening or not.
 
-Other cheat or patch files for GTA VI can stay, with one exception: nothing else may write into the code area this
-stub uses (see known limits). The public fps unlocker does not: the stub sits beside the place it uses. Leave the
-parts marked "leave on" as the file sets them.
+If you'd rather build the helper yourself, check out PS5Upload v12.6.46, apply the nine patches in [`helper-patches`](../helper-patches) in order with `git am`, and build it the way PS5Upload's own documentation says. Your file won't have the same checksum as mine, because the build writes its folder and time into the file. Compare the patches, not the file.
 
-**Switch "Motion data for Veyra" on once.** It is one switch among the game's cheat entries in PS5Upload. The file
-ships it off, so nothing is sent until you say so. The helper remembers the switch in
-`/data/ps5upload/cheats/state/PPSA38500.json`; in our runs it survived restarts of the console. Every profile's file
-has the same entries in the same order, so the switch stays right when you change to another profile's file. With
-it on, data flows whenever the PC app is capturing, and only then.
+## 3. The fps unlocker
 
-## 4. Veyra
+The unlocker makes the game run at 40 fps and switches the console's output to 120 Hz. I don't ship any part of it and don't change anything in it.
 
-Apply the patch in `pc/veyra-patches/` to Veyra's release tag `v2.2.2` (commit `52481824`) and build
-`veyra_qml_ui`. Copy the two settings files for your profile from `pc/settings/` next to the program
-(`extguide.ini` from `60hz/` or `40fps/`, and `extguide-heartbeat.cfg` with the console's address filled in). For
-an HDR profile set "Input color (SDR / HDR)" to "HDR · PQ" by hand: Veyra asks the capture card only once, when it
-connects. Build steps and every setting: [pc/README.md](../pc/README.md). Without the heartbeat file the program
-sends no heartbeat, and the console never sends data.
+I run v1.21, and these steps are for v1.21. Later releases (v1.30 and up, called ViceTuner since v2.0) have their own frame generation, and v2 keeps its settings under `/data/vicetuner/`. I haven't run any of them with these files. If you try one, leave its frame generation off.
 
-## 5. Run it
-
-1. Start Veyra, select the capture card at the profile's size in P010 (2560x1440 59.94 for standard-v2), switch frame
-   generation on and go to full screen. For an HDR profile set the capture's input colour to HDR (PQ) by hand: Veyra
-   otherwise decides once, when the capture connects, and stays in SDR if the console's picture was black at that
-   moment. 2X gives 60 fps. On a
-   120 Hz screen with a GPU that can generate three frames per real one, 4X gives 120 fps from the same 30 fps game;
-   the game's motion data is used for every generated frame. Veyra goes back to its preset's multiplier when it is
-   restarted, so save the multiplier in your preset.
-2. Start GTA VI.
-3. With "Motion data for Veyra" switched on, the helper switches `setup` on a few seconds into the game's start screens.
-   From then on data flows whenever Veyra is capturing. With the switch off, nothing is set up.
-
-In Veyra's log, a line tagged `[extguide]` appears every two seconds while data is flowing. The ones to look at:
-
-| Field | Healthy value |
-|---|---|
-| `beat=true` | the decider knows which frames are data |
-| `decoded=` and `guided=` | rising together |
-| `shownDataish=` | 0. This counts data pictures that reached the screen. |
-| `held=` | small and almost still |
-
-## Switching it off
-
-- Close Veyra, or stop its capture: data stops within three seconds.
-- Switch "Motion data for Veyra" off in PS5Upload: data stops and stays off until you switch it back on.
-- To remove everything: close the game and delete the cheat file. The helper's own record of your switches,
-  `/data/ps5upload/cheats/state/PPSA38500.json`, stays until you delete it too. Nothing stays in the game or in the
-  console's system software.
-
-## Do not change the console's output resolution while the data is on
-
-A data picture is only exact at the output size it was made for. The stub in this version cannot see an output
-resolution change, so it would keep sending data pictures of the profile's size, the console would rescale them, and
-they would reach
-your screen as grey flicker. Switch "Motion data for Veyra" off first, or close Veyra.
-
-## If the screen flickers grey
-
-That is a data picture being shown. Look away and close Veyra; the console stops sending data within three seconds.
-**Photosensitivity warning:** flashing like this can trigger seizures in people with photosensitive epilepsy. Do not
-watch the console's raw output while the data is on. The raw output is what a screen wired straight to the console,
-or Remote Play, shows. Then check that
-the capture really is the profile's size in P010 (2560x1440 for the 1440p profiles) and that nothing between the
-console and the card rescales or converts the picture.
-
-## 40 fps at 120 Hz
-
-Profile `1080p120-40fps`. The game runs at 40 fps, the console sends 1080p at 120 Hz, and two of every three
-refreshes carry data. Status: this tree's console build ran in play on a PS5 Pro on 1 Dec 2026 for more than four hours
-([known-limits.md](known-limits.md#40-fps-at-120-hz)).
-
-The console's 120 Hz Output setting decides whether this profile is active. With it off, the console outputs 1080p at
-60 Hz, no data is sent and the game runs as it does without this project. To use a 60 Hz profile instead, change four
-things: 120 Hz Output, Resolution, the cheat file, and the settings file on the PC.
-
-Two things are different from the 60 Hz steps above.
-
-**You also need the public fps unlocker**, [HSgod/ps5-fpsunlocker-gta6](https://github.com/HSgod/ps5-fpsunlocker-gta6),
-**v1.21 or newer**, as its author publishes it. It makes the game run at 40 fps and switches the console's output to
-120 Hz. We ship no part of it and change nothing in it; our file works beside it. (v1.20 gave the console's video
-library too little time on our test console and stayed at 60 Hz; v1.21 does not have that problem.)
-
-**The capture card must give the PC 1920x1080 at 119.88 Hz in P010**, untouched. Tested: Elgato 4K X.
-
-### Install once
-
-1. Console settings: Resolution **1080p**, 120 Hz Output **Automatic**, HDR on, HDCP off. Resolution and 120 Hz
-   Output are under Settings > Screen and Video > Video Output.
-2. Helper: as in step 2 above.
-3. Unlocker: download the release `.elf` from its page and put it where your jailbreak looks for payloads
-   (or keep it on the PC, if you send payloads from there).
-4. Unlocker settings. Write the unlocker's settings file, `/data/gtavi-unlockfps/fps.txt`, over FTP before its
-   first start. Ours has 15 lines, one key each, with these values and every other key 0:
+1. Download the release `.elf` from its page and put it where your jailbreak looks for payloads, or keep it on the PC if you send payloads from there.
+2. Before its first start, write its settings file `/data/gtavi-unlockfps/fps.txt` over FTP. Mine has these values and every other key at 0.
 
    ```
    fps=40
@@ -175,58 +60,121 @@ library too little time on our test console and stayed at 60 Hz; v1.21 does not 
    daemon=1
    ```
 
-   Not tried by us: letting the unlocker write the file at its first start and editing it afterwards.
+3. Switch off every other frame-rate or 120 Hz patch for the game. In [VI-Patch](https://github.com/ZiZc3/VI-Patch) and similar patch files that's the 40 FPS and 60 FPS lines, for example "Locked 40 FPS (120 Hz)". In PS Patch System it's the 120 Hz output setting. The unlocker replaces them.
 
-   `res_pct=0` leaves the game's render size alone. That matters: our sender reads the game's motion and depth
-   buffers at 2560x1440, and with the unlocker's default (`res_pct=50`) they have another size, so the checks keep
-   the data off. `daemon=1` keeps the unlocker loaded, so one start covers every launch of the game until the
-   console is restarted. Its `SETUP.md` explains every line. If the unlocker was already started in this boot,
-   restart the console after editing the file, so the next start reads it from the beginning.
-5. **Switch off every other frame-rate or 120 Hz patch for the game**: 40 FPS and 60 FPS lines in patch files (for
-   example "Locked 40 FPS (120 Hz)"), and PS Patch System's 120 Hz output setting. The unlocker replaces them. If a
-   line that fixes the flip rate stays on, the game drops to about 13 frames a second whenever data comes on; the
-   sender then switches data off by itself (see "If the game slows to about 13 fps" below).
-6. Cheat file: build as in step 3 above, plus the sender, and copy the ONE file
-   `PPSA38500_01.002.001_motiondata_1080p120-40fps.json` to the console under the name given there. Then switch
-   "Motion data for Veyra" on once, as described there.
+`res_pct=0` leaves the game's render size alone. The console side reads the game's motion and depth buffers at 2560x1440. With the unlocker's default of `res_pct=50` they have another size and the data stays off.
 
-   ```
-   cd console/stub40      && python3 build.py                    # needs clang, ld.lld, objdump, llvm-mc
-   cd ../cheat-file       && python3 build_cheat_file.py build
-   ```
-7. On the PC, in Veyra: capture **1920x1080 at 119.88 Hz in P010**, frame generation at **3X**, and set the capture's
-   input colour to **HDR (PQ)** by hand (next section, step 3, says why).
+`daemon=1` keeps the unlocker loaded, so one start covers every launch of the game until the console restarts.
 
-### Each time you play
+If the unlocker already ran since the console started, restart the console after you edit the file.
 
-The order matters. After every start of the console:
+I ran VI-Patch's no vignette, skip intro logos, weather fix and no depth of field next to 1.0.2. I haven't checked its other options, and I haven't gone through any of them again with 2.0.
 
-1. Jailbreak and helper as usual. Then start the unlocker **before** the game, the way your jailbreak starts any
-   payload (from its payload menu, or sent from a PC). Its log
-   (`/data/gtavi-unlockfps/gtavi-unlockfps.log`) says `ready (Res stock, 120Hz, daemon). Waiting for GTAVI.`
-   Once per start of the console is enough.
-2. Close Remote Play if you used it to get this far, and do not start it again: see
-   [known-limits.md](known-limits.md).
-3. On the PC, start Veyra, connect the capture card and go to full screen. Check that the capture's input colour
-   still says HDR (PQ). Veyra otherwise decides between HDR and SDR once, at the moment the capture connects, and
-   if the console's picture was black or still switching then, it stays in SDR and the picture looks washed out
-   until you reconnect.
-4. Start GTA VI. The unlocker's log then says `HDMI 120 Hz active` and `FPS Unlocked, 120Hz`, and a few seconds into
-   the game's start screens the data comes on by itself.
+Don't run this together with other payloads that patch the game's frame output, like the frame generation ones that run on the console itself (ps5-mvfg, LPZ-Framegen). I haven't tried any of them next to this.
 
-If you start the game without the unlocker loaded, it runs at 30 fps and 60 Hz, our sender stays off, and the PC,
-which is set for 120 Hz capture, shows a poor picture. Close the game, start the unlocker, start the game again.
+I haven't tried letting the unlocker write the settings file itself on its first start and editing it afterwards.
 
-**Letting the unlocker start by itself.** If your jailbreak can start payloads when the console starts, let it
-start the unlocker: it then waits for GTA VI on its own. On our test console this meant no Remote Play at all: new
-Remote Play sessions were refused for the rest of a boot once the unlocker had been started
-([known-limits.md](known-limits.md)). Leave it out if you use Remote Play for anything.
+## 4. The cheat file
 
-**Optional extra.** [`console/unlocker-trigger`](../console/unlocker-trigger/README.md) is a small payload of ours that
-starts the unlocker only when GTA VI is launched, and only while the console's 120 Hz Output setting is on. You do not
-need it. Its page says what it needs and how it was tested.
+1. Close the game. The helper reads cheat files when the game starts.
+2. Download the cheat file for your game version from the release page, `PPSA38500_01.002.001_motiondata_1080p120-40fps-pieces2-scene-value.json` or `PPSA38500_01.002.002_motiondata_1080p120-40fps-pieces2-scene-value.json`. A file only switches on for the version it names.
+3. Copy it to the console over FTP, into `/data/ps5upload/cheats/json/`. The name has to start with `PPSA38500_`. The rest of the name doesn't matter.
+4. Make sure it's the only file of this project in that folder. If you still have the 1.0.2 file there, delete it. Two of them write to the same places in the game.
+5. In PS5Upload, open the game's cheats and switch "Motion data for Veyra" on. It ships off. You do this once and the helper remembers it.
 
-**If the game slows to about 13 fps when data comes on**, another patch is holding the flip rate (step 5 above). The
-sender notices within about a second and a half, switches data off for ten seconds and tries again; after the third
-try it leaves data off until the game is restarted. The game is back at 40 fps as soon as data is off. Remove the
-other patch and restart the game.
+Leave every entry marked "leave on" as it is.
+
+Other cheat or patch files for GTA VI can stay, as long as none of them writes into the same code area ([known-limits.md](known-limits.md) has the addresses). The fps unlocker v1.21 doesn't.
+
+If you'd rather build the cheat file from source, the steps are in [`console/stub40/README.md`](../console/stub40/README.md) and [`console/cheat-file/README.md`](../console/cheat-file/README.md). You need clang, ld.lld, objdump and llvm-mc. The build compares your result with the published hashes, and it matches byte for byte with LLVM 23.1.2.
+
+## 5a. The PC, ready-built
+
+1. Download Veyra 2.2.4 (the NVIDIA build) from [its own release page](https://github.com/Likely7/Veyra-NRVideo/releases) and unpack it.
+2. Download `guided-frame-gen-2.0-veyra-2.2.4-addon-unofficial.zip` from this project's release page and copy its contents over the Veyra folder. Say yes to replacing files. The two settings files, `extguide.ini` and `extguide-heartbeat.cfg`, come with it and end up next to `veyra_qml_ui.exe`. Don't leave out `extguide.ini`. The 4K frame and the separate HUD are switched on in there.
+3. Open `extguide-heartbeat.cfg` and put your console's address in place of `CONSOLE-ADDRESS`. Without this file the PC never tells the console it's listening, and the console never sends data.
+
+Veyra looks for a new version every time it starts, and there's no setting to stop that. If it tells you one is available, don't install it. An update puts stock Veyra back.
+
+The add-on is my build of Veyra 2.2.4 with this project's patch. It's unofficial, and Veyra's author has nothing to do with it. The patch it was built from is in [`pc/veyra-patches`](../pc/veyra-patches).
+
+## 5b. The PC, from source
+
+Do this instead of 5a if you want to build it yourself.
+
+1. Check out Veyra at tag `v2.2.4` (commit `d4f731fe`).
+2. Apply the patch in [`pc/veyra-patches`](../pc/veyra-patches).
+3. Build `veyra_qml_ui` the way Veyra's own documentation says. You need Visual Studio 2022 build tools, CMake, Ninja and Qt. For the 4K upscaler, pass the folder with the CUDA driver headers as `-DVEYRA_CUDA_DRIVER_INCLUDE_DIR`.
+4. Copy the two settings files, `120hz/extguide.ini` and `extguide-heartbeat.cfg`, from [`pc/settings`](../pc/settings) in this repository next to the program and fill in the console's address, as above.
+
+[pc/README.md](../pc/README.md) has the build steps in full and says what every setting does.
+
+## 6. Capture card and Veyra settings
+
+In Veyra, pick Capture card and choose your card with these settings.
+
+- 1920 x 1080 at 119.88 Hz
+- P010
+- Input color set to "HDR · PQ" by hand
+- Frame generation on, DLSS Frame Generation at 3X
+- Frame Generation Anti-Flicker on. It's off in stock Veyra, and the fix for fast camera pans only works with it on.
+- AI Super Resolution on, with Target size set to 4K (3840 x 2160). The 4K frame is only built when Veyra's upscaler outputs exactly twice the capture size.
+
+Set the input color by hand because Veyra otherwise decides once, at the moment the capture connects. If the console's image was black right then, it stays in SDR and everything looks washed out until you reconnect.
+
+Veyra goes back to its preset's frame generation multiplier when it restarts, so save 3X in your preset.
+
+On an Elgato 4K X, also set Input range to Limited in Elgato's own software, and plug the card into a 10 Gbit USB port.
+
+## Each time you play
+
+Do these in this order.
+
+1. Start the console, do the jailbreak and load the helper as usual.
+2. Start the fps unlocker, the way your jailbreak starts any payload. Once per start of the console is enough. Its log `/data/gtavi-unlockfps/gtavi-unlockfps.log` then says `ready (Res stock, 120Hz, daemon). Waiting for GTAVI.`
+3. If you used Remote Play to get this far, close it. It shows the console's raw output, data included.
+4. On the PC, start Veyra, connect the capture card and go to full screen. Check that the input color still says HDR · PQ.
+5. Start GTA VI. The data comes on by itself a few seconds into the game's start screens.
+
+If you start the game without the unlocker loaded, it runs at 30 fps and 60 Hz and the data stays off. Close the game, start the unlocker and start the game again.
+
+## Check that it works
+
+Veyra's log is in the `logs` folder inside the Veyra folder. It gets a line tagged `[extguide]` every two seconds while data is coming in.
+
+| Field | What it should show |
+|---|---|
+| `beat=true` | Veyra knows which frames are data |
+| `decoded=` and `guided=` | both going up together |
+| `shownDataish=` | 0. It counts data that reached the screen. |
+| `pictures=` | game frames since the start. See below. |
+
+Two more lines come once a second. On `[extguide-pieces]`, `rebuilt=` above 0 means the 4K frame is being built. On `[extguide-hud]`, `laid over=` above 0 means the HUD is coming separately.
+
+### The game's real frame rate
+
+A frame counter on the PC counts the generated frames too, so it doesn't show what the game is doing. Take `pictures=` from two `[extguide]` lines in a row, subtract, and divide by two. That's the game's frame rate. At a steady 40 fps it goes up by about 80 per line.
+
+## Turning it off
+
+- Close Veyra or stop its capture. The data stops within three seconds and the console shows the game's own image again.
+- Switch "Motion data for Veyra" off in PS5Upload. The data stops and stays off until you switch it back on.
+- To remove everything, close the game and delete the cheat file. The helper's record of your switches, `/data/ps5upload/cheats/state/PPSA38500.json`, stays until you delete it too. Nothing stays in the game or in the console's system software.
+
+## If something's wrong
+
+### The screen flickers gray
+
+That's the data being shown. Look away and close Veyra, and the console stops sending within three seconds. Flashing like this is a seizure risk for anyone with photosensitive epilepsy. Then check that the capture really is 1920x1080 in P010 and that nothing between the console and the card rescales or converts the image.
+
+### Nothing happens and the game looks the same as without it
+
+Check that "Motion data for Veyra" is on, that the unlocker was started before the game, that the console's address in `extguide-heartbeat.cfg` is right and that the helper allows network access. With the unlocker's `res_pct` at anything other than 0 the data stays off too.
+
+### The game drops to about 13 fps when the data comes on
+
+Another patch is holding the game's frame timing. The data switches itself off after about a second and a half and comes back ten seconds later. After the third try it stays off until the game is restarted. The game is back at 40 fps as soon as the data is off. Remove the other patch and restart the game.
+
+### The helper says "holds other bytes; nothing was written"
+
+Another patch already uses the memory this project needs. [known-limits.md](known-limits.md) has the addresses.

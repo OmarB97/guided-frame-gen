@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // Host test of the freeze timer (ExtGuideFreeze.h): made thumbnails of a picture that pans, sent the way the capture sees them
 // with the data on (a game picture every second refresh) and with it off (every game picture twice, the repeat with cable dither).
 // The same holds are put into both streams: one picture a single refresh late, one hold of 9 and one of 20 refreshes, a still

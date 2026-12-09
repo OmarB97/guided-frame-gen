@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2026 quietsilicon
+# SPDX-FileCopyrightText: Copyright 2026 OmarB97
 """Synthetic frames for decider_test: a static 8-bit black-and-white screen.
 
 Any 8-bit greyscale picture sits exactly on the data levels (luma 64 + b*876/255, neutral chroma), so such a screen

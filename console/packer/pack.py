@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2026 quietsilicon
+# SPDX-FileCopyrightText: Copyright 2026 OmarB97
 """Bit-exact reference for the data picture: packing on the console and unpacking on the PC.
 
-One source of truth for three places that must agree to the bit: the GPU packer program (packer_cs.s), the PC decoder,
-and the simulator (sim_packer_cs.py).
+One source of truth for the places that must agree to the bit on format v1: the GPU packer program (packer_cs_v2.s
+with the profile flags 0) and the PC decoder.
 
 Layout: QUADRANT. The 2560x1440 data picture is four 1280x720 quadrants; each holds one byte of every source sample.
 A source sample is the game's motion (two 16-bit floats, pixels per frame) and depth (reversed, in (0,1]) at every second

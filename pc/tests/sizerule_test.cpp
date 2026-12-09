@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // Host test of the size-mismatch rule in V2Gate (ExtGuideV2.h): data pictures the console scaled (wrong output size) are held,
 // and a GAME picture can never be frozen by the rule. Synthetic sample sequences through the gate, as the engine calls it.
 // Build: cl /EHsc /O2 /std:c++20 /I <veyra>\include sizerule_test.cpp      Exit code 0 = pass.

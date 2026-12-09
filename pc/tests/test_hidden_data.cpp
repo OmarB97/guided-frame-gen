@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // A data picture never reaches the screen, with the data in use or not. The capture reads every readable sample's
 // header (dataHeaderKind) and the program drops every sample that has one, also with extguide.ini enable=0, where
 // none of the data is used. This replays a recorded 40 fps data-first stream with the data off and counts what

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: quietsilicon <363630944+quietsilicon@users.noreply.github.com>
+From: OmarB97 <21279036+OmarB97@users.noreply.github.com>
 Date: Fri, 27 Nov 2026 00:00:00 +0000
-Subject: [PATCH 4/5] cheats: heartbeat cheats ("latch" and "hold"), dead-man
+Subject: [PATCH 4/9] cheats: heartbeat cheats ("latch" and "hold"), dead-man
  watchdog, POST /api/cheats/heartbeat
 
 ---
@@ -13,7 +13,7 @@ Subject: [PATCH 4/5] cheats: heartbeat cheats ("latch" and "hold"), dead-man
  5 files changed, 381 insertions(+), 5 deletions(-)
 
 diff --git a/payload/include/cheats.h b/payload/include/cheats.h
-index 4797ab50..1e1102ce 100644
+index 4797ab5..1e1102c 100644
 --- a/payload/include/cheats.h
 +++ b/payload/include/cheats.h
 @@ -44,6 +44,14 @@ int cheats_list_mods(const char *title_id, char *buf, size_t cap,
@@ -32,7 +32,7 @@ index 4797ab50..1e1102ce 100644
  int cheats_delete(const char *title_id, char *err, size_t err_cap);
  
 diff --git a/payload/include/cheats_daily.h b/payload/include/cheats_daily.h
-index e7c6e5ec..ebc66e6a 100644
+index e7c6e5e..ebc66e6 100644
 --- a/payload/include/cheats_daily.h
 +++ b/payload/include/cheats_daily.h
 @@ -12,10 +12,20 @@
@@ -99,7 +99,7 @@ index e7c6e5ec..ebc66e6a 100644
 +
  #endif /* PS5UPLOAD_CHEATS_DAILY_H */
 diff --git a/payload/src/cheats.c b/payload/src/cheats.c
-index c2e7ff4e..4e5f84cf 100644
+index c2e7ff4..4e5f84c 100644
 --- a/payload/src/cheats.c
 +++ b/payload/src/cheats.c
 @@ -29,6 +29,7 @@
@@ -158,7 +158,7 @@ index c2e7ff4e..4e5f84cf 100644
 + *
 + * A capture patch whose output must never reach a plain screen is on only while its consumer (the
 + * viewer that drops the data pictures) says it is there: POST /api/cheats/heartbeat about once a
-+ * second. The consumer can stop without a word (a crash, a reboot, a hung GPU), so the off is the
++ * second. The consumer can stop without a word (a sudden exit, a reboot, a hung GPU), so the off is the
 + * helper's: a watchdog thread turns every hold cheat off once the last beat is older than its
 + * window, and at a helper start or a new game nothing is on until a fresh beat. Everything here is
 + * under g_apply_lock. */
@@ -441,7 +441,7 @@ index c2e7ff4e..4e5f84cf 100644
      free(keep);
  
 diff --git a/payload/src/webui_api.c b/payload/src/webui_api.c
-index fb3a3a34..cf1af3f6 100644
+index fb3a3a3..cf1af3f 100644
 --- a/payload/src/webui_api.c
 +++ b/payload/src/webui_api.c
 @@ -45,6 +45,7 @@
@@ -493,7 +493,7 @@ index fb3a3a34..cf1af3f6 100644
      { "/api/index/status", r_index_status },
      { "/api/index/search", r_index_search },
 diff --git a/payload/tests/cheats_daily_selftest.c b/payload/tests/cheats_daily_selftest.c
-index 770b215a..6b2d863c 100644
+index 770b215..60f8dbc 100644
 --- a/payload/tests/cheats_daily_selftest.c
 +++ b/payload/tests/cheats_daily_selftest.c
 @@ -74,11 +74,35 @@ static void test_need_ok(void) {
@@ -532,6 +532,3 @@ index 770b215a..6b2d863c 100644
      if (failures) {
          fprintf(stderr, "cheats_daily_selftest: %d failure(s)\n", failures);
          return 1;
--- 
-2.54.0 (Apple Git-157)
-

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2026 quietsilicon
+# SPDX-FileCopyrightText: Copyright 2026 OmarB97
 """Decode one captured data picture and write what it carries as two images.
 
 Input: a raw 2560x1440 P010 frame as the patched app writes it with dump=N in extguide.ini (Y plane, then the UV plane;

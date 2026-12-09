@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2026 quietsilicon
+# SPDX-FileCopyrightText: Copyright 2026 OmarB97
 """Build the 40 fps sender (120 Hz output, two data pictures per game frame) and its starting state.
 
 Needs clang, ld.lld, objdump and llvm-mc. No game file is read. All game addresses are numbers relative to the
 01.002.001 executable base.
 
-  python3 build.py         build, run the host test, compare with the published hashes
-  python3 build.py --any   the same, but accept other hashes (after a change, or with another compiler version)
+  python3 build.py          builds into out/ and compares the result with the hashes below
+  python3 build.py --any    builds without that comparison
 
 Tools are taken from PATH. To use others, set CLANG, LD_LLD, OBJDUMP and LLVM_MC to their paths. The published
 hashes come from LLVM 23.1.2 (clang, ld.lld and llvm-mc 23.1.2); other versions compile the same source to
@@ -25,6 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / 'out'
+O = OUT.name
 STUB = ROOT.parent / 'stub'
 PACKER = ROOT.parent / 'packer'
 sys.path.insert(0, str(STUB))
@@ -37,20 +38,47 @@ LD_LLD = os.environ.get('LD_LLD', 'ld.lld')
 OBJDUMP = os.environ.get('OBJDUMP', 'objdump')
 GAME_VERSION = '01.002.001'
 PROFILE = '1080p120-40fps'
-CODE_AT, CODE_END = 0x8F69610, 0x8F6C000
-STATE_AT, STATE_ROOM = 0xE7C54E8, 11032
+
+
+def c_number(name):
+    """A number entry.c fixes, by its name there: the one '#define NAME n' line or 'NAME=n' of an enum."""
+    text = (ROOT / 'entry.c').read_text()
+    found = re.findall(r'^#define %s (\w+)' % name, text, re.M) + re.findall(r'[{,]\s*%s=(\w+)' % name, text)
+    assert len(found) == 1, '%s: %d definitions in entry.c' % (name, len(found))
+    return int(found[0], 0)
+
+
+CODE_AT, CODE_END = c_number('M40_CODE_AT'), 0x8F6C000
+STATE_AT, STATE_ROOM = c_number('M40_STATE_OFF'), c_number('M40_STATE_ROOM')
 HOOK_AT, HOOK_OLD, HOOK_NEW = 0x852213D, 0x70, 0x74
-SETUP_AT, RUN_AT = 0xE7C7FFE, 0xE7C7FFF
+SETUP_AT, RUN_AT = c_number('M40_SETUP_OFF'), c_number('M40_RUN_OFF')
+PIECES_AT = c_number('M40_PIECES_OFF')   # the pieces switch byte; the state must end below it
+# The code also uses the unused bytes below the entry (stub.ld names the functions that go
+# there). Between the two places sit the 111 bytes the public fps unlocker writes at 0x8F69500: never ours.
+KEEP_OUT = (0x8F69500, 0x8F69570)
+LOW_PLACES = (('.text.low', 0x8F69310, KEEP_OUT[0]), ('.text.mid', KEEP_OUT[1], CODE_AT))
+# The weights of the pieces pass, one table for each value of the switch byte (1 average, 2 picks,
+# 3 soft; the header's table number is one less), one row for each value of the frame counter and 3. A row gives
+# the weights of the 2x2 block's pixels in the order (0,0), (1,0), (0,1), (1,1) and adds up to 16. "picks" shows
+# one pixel of the block on each frame: (0,0), (1,1), (1,0), (0,1), so four frames hold the whole 4K picture.
+PIECES_TABLES = (
+    ('average', ((4, 4, 4, 4),) * 4),
+    ('picks', ((16, 0, 0, 0), (0, 0, 0, 16), (0, 16, 0, 0), (0, 0, 16, 0))),
+    ('soft', ((10, 2, 2, 2), (2, 2, 2, 10), (2, 10, 2, 2), (2, 2, 10, 2))),
+)
 RATE_AT = 0xE7BBB08
 FLIP_STUB = 0x8F69210   # the game's flip call goes here; the hook changes one byte of the call's distance
 assert CODE_AT - FLIP_STUB == (HOOK_NEW - HOOK_OLD) << 8
-STATE_MAGIC = 0x3444564D
+STATE_MAGIC = c_number('M40_MAGIC')
 FAMILY_FLAGS = ['-DMD_FLEX_IMAGE', '-DMD_BUILD_FAMILY=120', '-DMD_BUILD_STAGE=2']
-PUBLISHED = {
-    'status': 'built on 1 Dec 2026; ran on a PS5 Pro on 1 Dec 2026',
-    'code': '44d4633aa92ee72994956b5490e10ec1619fe85bb2e611f31b1303d4acda6617',
-    'state': '053470abd604e2e4e50be9301a9a97ebb3223b9a61bfdeebf94b3d7ef3757c43',
-}
+# Numbers fixed in entry.c that the manifest names: our pictures of the game picture and the data pictures, each
+# used in turn; the most flips that may wait in the queue; how long to wait for room in it (0: never).
+PIECE_BANKS, DATA_BANKS, QUEUE_LIMIT, QUEUE_WAIT_MS = (
+    c_number(name) for name in ('M40_PIECE_BANKS', 'M40_BANKS', 'M40_QUEUE_LIMIT', 'M40_QUEUE_WAIT_MS'))
+# The build this source is known by, made with LLVM 23.1.2 and the LZMA library of Python 3.14: SHA-256 of the
+# code file and of the state.
+PUBLISHED = {'code': '1667e84415e6b523df607bf69983a6da3ea7c920ee56d6e5c025c6c23d6c81f6',
+             'state': '2044c6d604b72fa46c9bfbc8643d11a53b03bdf827a237cf48adf13e4b6eb072'}
 # The GPU cache packets the sender puts before and after each program (the same words the game uses around its
 # own compute passes). The sender checks them before it sets anything up.
 PRE_PASS = struct.pack('<8I', 0xC0065800, 0, 0xFFFFFFFF, 0x00FFFFFF, 0, 0, 0x19, 0x0002C380)
@@ -68,21 +96,40 @@ def sha(data):
 def compile_code():
     flags = ['-target', 'x86_64-unknown-freebsd', '-ffreestanding', '-ffunction-sections',
              '-fno-stack-protector', '-fPIC', '-Oz', '-mno-sse', '-mno-mmx', '-fno-vectorize',
-             '-fno-slp-vectorize', '-Wall', '-Wextra', '-Werror', *FAMILY_FLAGS]
-    run(CLANG, *flags, '-c', 'entry.c', '-o', 'out/entry.o')
-    run(CLANG, *flags, '-c', str(STUB / 'hook.S'), '-o', 'out/hook.o')
-    for name, extra in (('out/code.elf', []), ('out/code.bin', ['--oformat=binary'])):
-        run(LD_LLD, '--gc-sections', '--no-undefined', '-T', 'stub.ld', *extra, '-o', name,
-            'out/hook.o', 'out/entry.o')
+             '-fno-slp-vectorize', '-Wall', '-Wextra', '-Werror', *FAMILY_FLAGS,
+             # Functions of the shared sources are left unused on purpose (the profile's range checks run in the
+             # host test below, not on the console).
+             '-Wno-unused-function']
+    run(CLANG, *flags, '-c', 'entry.c', '-o', O + '/entry.o')
+    run(CLANG, *flags, '-c', str(STUB / 'hook.S'), '-o', O + '/hook.o')
+    for name, extra in ((O + '/code.elf', []), (O + '/code.bin', ['--oformat=binary'])):
+        run(LD_LLD, '--gc-sections', '--no-undefined', '-T', 'stub.ld', *extra,
+            '-o', name, O + '/hook.o', O + '/entry.o')
     code = (OUT / 'code.bin').read_bytes()
-    assert code[:4] == bytes.fromhex('554889e5')
-    assert CODE_AT + len(code) <= CODE_END, 'code does not fit its room'
     # The game's code area can be executed but not read: the code block must hold no data.
-    sections = run(OBJDUMP, '-h', 'out/code.elf')
+    sections = run(OBJDUMP, '-h', O + '/code.elf')
     assert not any(name in sections for name in ('.rodata', '.data', '.got', '.bss'))
-    assert 'RELOCATION RECORDS' not in run(OBJDUMP, '-r', 'out/code.elf')
-    assert re.search(r'0*%x\s+g\s+F\s+\.text.*md_hook' % CODE_AT, run(OBJDUMP, '-t', 'out/code.elf'))
-    return code
+    assert 'RELOCATION RECORDS' not in run(OBJDUMP, '-r', O + '/code.elf')
+    assert re.search(r'0*%x\s+g\s+F\s+\.text.*md_hook' % CODE_AT, run(OBJDUMP, '-t', O + '/code.elf'))
+    # code.bin starts at the first place below the entry and runs to the end of the code; the
+    # bytes between the places are zeros in it and are never written to the console. Every section of the linked
+    # file that is loaded must be one of the three places, start at its address and end inside it.
+    places = (*LOW_PLACES, ('.text', CODE_AT, CODE_END))
+    loaded = {name: (int(size, 16), int(at, 16)) for name, size, at in
+              re.findall(r'^\s*\d+\s+(\S+)\s+([0-9a-f]{8})\s+([0-9a-f]{16})\s+(?:TEXT|DATA|BSS)', sections, re.M)}
+    assert sorted(loaded) == sorted(name for name, _, _ in places), loaded
+    file_at = places[0][1]
+    ranges, covered = [], bytearray(len(code))
+    for name, at, end in places:
+        size, linked_at = loaded[name]
+        assert linked_at == at and 0 < size <= end - at, '%s does not fit its place' % name
+        assert not (at < KEEP_OUT[1] and at + size > KEEP_OUT[0]), '%s touches the fps unlocker\'s bytes' % name
+        covered[at - file_at:at - file_at + size] = bytes([1]) * size
+        ranges.append({'at': hex(at), 'bytes': size, 'room': end - at})
+    assert len(covered) == len(code) == CODE_AT - file_at + loaded['.text'][0]
+    assert not any(byte for byte, ours in zip(code, covered) if not ours), 'bytes outside the three places'
+    assert code[CODE_AT - file_at:][:4] == bytes.fromhex('554889e5')
+    return code, {'file_at': hex(file_at), 'ranges': ranges}
 
 
 def make_state(layout, bundle, programs, code_digest):
@@ -96,54 +143,75 @@ def make_state(layout, bundle, programs, code_digest):
     state[layout['pre']:layout['pre'] + 32] = PRE_PASS
     state[layout['post']:layout['post'] + 40] = POST_PASS
     state[layout['blob']:layout['blob'] + len(bundle)] = bundle
+    if 'weights' in layout:
+        for number, (_, rows) in enumerate(PIECES_TABLES):
+            for row, weights in enumerate(rows):
+                assert len(weights) == 4 and sum(weights) == 16 and min(weights) >= 0
+                at = layout['weights'] + (number * 4 + row) * 4
+                state[at:at + 4] = bytes(weights)
     profile = profile_data.pack_profile(PROFILE, layout)
+    # The pieces bundle's base data program has no six-bit form: the profile must not ask for it (the sender's
+    # setup check refuses it as well).
+    assert not profile_data.standard_values(PROFILE)['flags'] & profile_data.SIX_BIT
     assert not profile_data.profile_errors(profile, layout)
     state[layout['profile']:] = profile
     struct.pack_into('<I', state, layout['meta_crc'], zlib.crc32(state[layout['programs']:]))
     # Everything before `magic` is the sender's working memory. It must start as zeros, and it must not share a
     # 120-byte piece of the cheat file with the fixed part: the helper puts changed pieces back.
-    assert state[:layout['magic']] == bytes(layout['magic']) and layout['magic'] % 120 == 0
-    assert STATE_AT + len(state) <= SETUP_AT and RUN_AT < 0xE7C8000
+    assert state[:layout['magic']] == bytes(layout['magic']) and layout['magic'] % c_number('M40_WRITE_BYTES') == 0
+    assert STATE_AT + len(state) <= PIECES_AT and RUN_AT < 0xE7C8000
     return bytes(state)
 
 
 def main():
-    accept_any = '--any' in sys.argv[1:]
     OUT.mkdir(exist_ok=True)
     versions = {'clang': run(CLANG, '--version').splitlines()[0], 'ld.lld': run(LD_LLD, '--version').splitlines()[0]}
-    for script in ('build.py', 'build_slot2_native.py', 'build_slot2_blob.py'):
-        last = run(sys.executable, script, cwd=PACKER).strip().splitlines()[-1]
-    print(last)
-    code = compile_code()
+    run(sys.executable, 'build.py', cwd=PACKER)
+    run(sys.executable, 'build_slot2_native.py', cwd=PACKER)
+    print(run(sys.executable, 'build_slot2_blob.py', cwd=PACKER).strip().splitlines()[-1])
+    code, places = compile_code()
     digest = hashlib.sha256(code).digest()
+    main_bytes = places['ranges'][-1]['bytes']
     run(CLANG, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function', *FAMILY_FLAGS,
-        'layout.c', '-o', 'out/layout')
-    layout = {k: int(v) for k, v in re.findall(r'(\w+)=(\d+)', run('out/layout'))}
+        'layout.c', '-o', O + '/layout')
+    layout = {k: int(v) for k, v in re.findall(r'(\w+)=(\d+)', run(O + '/layout'))}
     assert layout['size'] <= STATE_ROOM and layout['profile_bytes'] == profile_data.PROFILE_SIZE
     programs = json.loads((PACKER / 'out/slot2-blob-manifest.json').read_text())
-    state = make_state(layout, (PACKER / 'out/slot2-programs.lz4').read_bytes(), programs, digest)
+    state = make_state(layout, (PACKER / 'out/slot2-programs.lzma').read_bytes(), programs, digest)
     (OUT / 'state.bin').write_bytes(state)
 
     run(CLANG, '-std=c11', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-Wall',
-        '-Wextra', '-Werror', '-Wno-unused-function', *FAMILY_FLAGS, 'host_test.c', '-o', 'out/host_test')
-    host = run('out/host_test').strip()
+        '-Wextra', '-Werror', '-Wno-unused-function', *FAMILY_FLAGS, 'host_test.c', '-o', O + '/host_test')
+    host = run(O + '/host_test').strip()
     assert host.endswith('PASS (host mocks)'), host
 
-    matches = sha(code) == PUBLISHED['code'] and sha(state) == PUBLISHED['state']
+    matches = (sha(code), sha(state)) == (PUBLISHED['code'], PUBLISHED['state'])
     manifest = {
         'game_version': GAME_VERSION,
         'addresses_are': 'relative to the game executable load base',
         'tools': versions,
         'matches_published': matches,
-        'published_status': PUBLISHED['status'],
         'profile': PROFILE,
-        'code': {'at': hex(CODE_AT), 'room': CODE_END - CODE_AT, 'file': 'code.bin', 'bytes': len(code),
-                 'sha256': sha(code), 'build_id': digest[:4].hex()},
+        # 'bytes' and 'room' are those of the place from the entry up; 'file' starts at
+        # 'file_at', and 'ranges' lists the three places that are written (the bytes between them never are).
+        'code': {'at': hex(CODE_AT), 'room': CODE_END - CODE_AT, 'file': 'code.bin', 'bytes': main_bytes,
+                 'sha256': sha(code), 'build_id': digest[:4].hex(), **places},
         'state': {'at': hex(STATE_AT), 'room': STATE_ROOM, 'file': 'state.bin', 'bytes': len(state),
                   'sha256': sha(state), 'working_bytes': layout['dynamic_size'], 'field_offsets': layout},
         'build_id': {'at': hex(STATE_AT + layout['build_id']), 'source': 'first four bytes of the code SHA-256'},
         'hook': {'at': hex(HOOK_AT), 'old': '%02x' % HOOK_OLD, 'new': '%02x' % HOOK_NEW},
-        'switches': {'setup': hex(SETUP_AT), 'run': hex(RUN_AT)},
+        'switches': {'setup': hex(SETUP_AT), 'run': hex(RUN_AT), 'pieces': hex(PIECES_AT)},
+        'pieces': {'level': 3, 'variant': 'scene',
+                   'pictures': layout['pieces_pictures'],
+                   'queue_limit': QUEUE_LIMIT, 'data_banks': DATA_BANKS, 'queue_wait_ms': QUEUE_WAIT_MS,
+                   'piece_banks': PIECE_BANKS,
+                   'first_index': layout['pieces_first_index'],
+                   'tables': {name: [list(r) for r in rows] for name, rows in PIECES_TABLES},
+                   'switch_values': {'0': "the game's own picture", '1': 'average', '2': 'picks', '3': 'soft',
+                                     '4': 'average, colour of the mean', '5': 'picks, colour of the mean',
+                                     '6': 'soft, colour of the mean', '7': 'two pick pictures per game frame',
+                                     '8': 'two pick pictures per game frame, colour of the mean'},
+                   'state_room_below_switch': PIECES_AT - STATE_AT},
         'flip_rate_byte': hex(RATE_AT),
         'phases': {'0': 'NEW', '1': 'READY', '3': 'STOPPED', '4': 'FAILED'},
         'programs': programs,
@@ -151,19 +219,19 @@ def main():
     }
     (OUT / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print('compiler: %s; linker: %s' % (versions['clang'], versions['ld.lld']))
-    print('40 fps sender code %d bytes of %d, %s build %s' % (len(code), CODE_END - CODE_AT, sha(code),
+    print('40 fps sender code %d bytes of %d, %s build %s' % (main_bytes, CODE_END - CODE_AT, sha(code),
                                                                digest[:4].hex()))
+    for place in places['ranges'][:-1]:
+        print('  and %d bytes of %d at %s, below the entry' % (place['bytes'], place['room'], place['at']))
     print('state %d bytes of %d, %s' % (len(state), STATE_ROOM, sha(state)))
     print(host)
     if matches:
-        print('matches the published build (%s)' % PUBLISHED['status'])
-    elif accept_any:
-        print('DIFFERS from the published build (accepted with --any)')
+        print('matches the published build')
+    elif '--any' in sys.argv[1:]:
+        print('differs from the published build (--any: not an error)')
     else:
-        raise SystemExit('DIFFERS from the published build: code %s, published %s. The published bytes come from '
-                         'LLVM 23.1.2. Run with --any to keep this build anyway.' % (sha(code)[:8],
-                                                                                    PUBLISHED['code'][:8]))
-
+        raise SystemExit('differs from the published build: code %s, state %s; with --any this is not an error'
+                         % (sha(code), sha(state)))
 
 if __name__ == '__main__':
     main()

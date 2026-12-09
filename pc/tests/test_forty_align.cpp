@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SPDX-FileCopyrightText: Copyright 2026 quietsilicon */
+/* SPDX-FileCopyrightText: Copyright 2026 OmarB97 */
 // The alignment check on made-up pictures: a textured picture that slides with changing speed, and data that is
 // sent with its own picture, or one or two pictures early.
 #include <cassert>

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2026 quietsilicon
+# SPDX-FileCopyrightText: Copyright 2026 OmarB97
 """Data picture format v2: reference for packing and unpacking at any output size (2560x1440 runs on a console; other sizes are simulated).
 
 v1 (pack.py) is the proven 2560x1440 quadrant format with no header and stays as it is. v2 adds:
@@ -180,7 +180,9 @@ def selftest():
         dx, dy, dz = unpack32(got)
         print('PASS  %4dx%-4d %d bpp from %dx%d: grid %4dx%-4d = %7d samples, %.2f MB of %0.2f, exact through +-1 code flicker'
               % (ow, oh, bpp, iw, ih, gw, gh, gw * gh, gw * gh * (4 if bpp == 8 else 4.5) / 1e6, ow * oh * bpp / 8 / 1e6))
-    for insize, grid in ((2560, 1280), (2560, 960), (2560, 1920), (2560, 640), (1440, 720), (1440, 540), (1440, 1080), (1440, 360), (1536, 960), (864, 540), (1280, 640), (720, 360), (1920, 960), (1080, 540)):
+    for insize, grid in ((2560, 1280), (2560, 960), (2560, 1920), (2560, 640),
+                        (1440, 720), (1440, 540), (1440, 1080), (1440, 360), (1536, 960), (864, 540),
+                        (1280, 640), (720, 360), (1920, 960), (1080, 540)):
         s = np.arange(grid, dtype=np.int64); assert np.array_equal((s * scale_for(insize, grid)) >> 16, (s * insize) // grid), (insize, grid)
     print('PASS  the fixed-point sample step equals the exact quotient for every profile ratio')
     # a game picture or a v1 data picture must not parse as v2
