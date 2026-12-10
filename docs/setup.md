@@ -128,6 +128,8 @@ Veyra goes back to its preset's frame generation multiplier when it restarts, so
 
 On an Elgato 4K X, also set Input range to Limited in Elgato's own software, and plug the card into a 10 Gbit USB port.
 
+If your PC has a second monitor that runs at a different refresh rate than the TV, set Power management mode to Prefer maximum performance for `veyra_qml_ui.exe` in the NVIDIA driver's program settings. I run it that way, with a second monitor at 165 Hz next to the TV at 120 Hz. It keeps the card at one speed while Veyra is open, and on my PC that keeps the picture on the TV steady. It uses a little more power.
+
 ## Each time you play
 
 Do these in this order.

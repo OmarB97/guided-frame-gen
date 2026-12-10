@@ -7,6 +7,7 @@
 - In full screen, the Windows taskbar doesn't stay over the picture anymore.
 - The new cheat files make room for ViceTuner v2.2.0. That one moved its code in the game onto a spot where the older cheat files have theirs, so the two couldn't be used together. The new ones keep clear of every spot the unlocker writes, up to v2.2.0 with its own frame generation and LFC off. I read that from its source.
 - With HDR and frame generation on, the PC program puts each finished frame together in a buffer of its own and copies it to the screen in one step, and it uses four screen buffers instead of three.
+- New in step 6 of the setup page: if your PC has a second monitor at a different refresh rate than the TV, set Power management mode to Prefer maximum performance for Veyra in the NVIDIA driver.
 - The helper is the same file as in v2.0.2.
 
 To update from v2.0.2 you need both new files. Copy the new cheat file over the old one while the game is closed. Copy the new add-on over your Veyra folder, `extguide.ini` included: 4K color and the frame without the upscaler are switched on in there. If you'd rather keep your own `extguide.ini`, set `piecesform=2` and add `piecesplain=1` and `presentsafe=11`. With an older cheat file the new add-on goes back to the old color by itself.
