@@ -12,7 +12,8 @@
  *                                         restore_relative
  *   0x8f6a800 to 0x8f6a9c0                NOT OURS: the same unlocker from v2.0.0 to v2.1.1 (ViceTuner) puts up to
  *                                         five pieces of code at 0x8f6a800 to 0x8f6a9b7, its 120 Hz hook among them.
- *   0x8f6a9c0 to 0x8f6b400   2624 bytes   tick40
+ *   0x8f6a9c0 to 0x8f6b400   2624 bytes   tick40 (the 30 fps builds: and available_dwords, which build.py adds
+ *                                         to this place for them)
  *   0x8f6b400 to 0x8f6b630                NOT OURS: ViceTuner v2.2.0 puts up to seven pieces of code at 0x8f6b400
  *                                         to 0x8f6b62f instead.
  *   0x8f6b630 to 0x8f6c000   2512 bytes   everything else. It ends below 0x8f6bfa8, where another patch set for

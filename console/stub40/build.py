@@ -138,8 +138,17 @@ def compile_code():
              '-Wno-unused-function']
     run(CLANG, *flags, '-c', 'entry.c', '-o', O + '/entry.o')
     run(CLANG, *flags, '-c', str(STUB / 'hook.S'), '-o', O + '/hook.o')
+    # The 40 fps build (group 1) needs every byte of tick40's place for tick40, so stub.ld keeps available_dwords in the
+    # last place. The 30 fps builds have room beside tick40 and none to spare in the last place: there it stays beside
+    # tick40, as before the camera was sent.
+    script = open('stub.ld').read()
+    if GROUP != 1:
+        plain = '.text.tick : { *(.text.tick40) }'
+        assert script.count(plain) == 1
+        script = script.replace(plain, '.text.tick : { *(.text.tick40) *(.text.available_dwords) }')
+    open(O + '/stub.ld', 'w').write(script)
     for name, extra in ((O + '/code.elf', []), (O + '/code.bin', ['--oformat=binary'])):
-        run(LD_LLD, '--gc-sections', '--no-undefined', '-T', 'stub.ld', *extra,
+        run(LD_LLD, '--gc-sections', '--no-undefined', '-T', O + '/stub.ld', *extra,
             '-o', name, O + '/hook.o', O + '/entry.o')
     code = (OUT / 'code.bin').read_bytes()
     # The game's code area can be executed but not read: the code block must hold no data.
