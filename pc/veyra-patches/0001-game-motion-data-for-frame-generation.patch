@@ -4559,10 +4559,10 @@ index 0000000000000000000000000000000000000000..5d260638c94deab4eed82bffd84d3d77
 +}
 diff --git a/include/veyra/pipeline/ExtGuideHud.h b/include/veyra/pipeline/ExtGuideHud.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..39d459213dc4f044a8524e6e3eb92284d8dfa68c
+index 0000000000000000000000000000000000000000..3b159291f279e50565fcc772963624b6b660f14b
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideHud.h
-@@ -0,0 +1,614 @@
+@@ -0,0 +1,643 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +#pragma once
@@ -4924,32 +4924,60 @@ index 0000000000000000000000000000000000000000..39d459213dc4f044a8524e6e3eb92284
 +inline float hudToward(unsigned sub,unsigned of){return sub>0u&&sub<of?float(sub)/float(of):1.0f;}
 +
 +// ---- From the capture thread to the graph ---------------------------------------------------------------------------
-+// The entries wait here, in order. The graph takes those up to the serial its game picture carries; when it is too slow
-+// (or not there) the oldest go, the taker is told, and it asks for the whole picture (wantFull) instead.
++// A graph can be put aside for many pictures while another graph is active. Each has its own
++// read position. Keep recent deltas and fold older ones into a single complete picture immediately
++// before them. A graph can then catch up on this very frame, without borrowing a newer HUD.
 +class HudMailbox {
 +public:
 +    static constexpr size_t kMost=24;
++    static constexpr size_t kFrameBytes=size_t(kHudW)*kHudH*4u;
++    static constexpr size_t kHistoryBytes=2u*kFrameBytes;
 +    uint64_t push(std::shared_ptr<HudEntry> e){
 +        std::lock_guard lock(m_);
 +        e->serial=++serial_;
++        if(!valid(*e)){
++            // Leave a serial gap. A subsequent delta cannot repair an unknown tile.
++            entries_.clear();base_.reset();bytes_=0;wantFull.store(true,std::memory_order_relaxed);
++            return serial_;
++        }
++        bytes_+=e->atlas.size();
 +        entries_.push_back(std::move(e));
-+        while(entries_.size()>kMost){entries_.pop_front();lost_=true;}
++        while(entries_.size()>kMost||bytes_>kHistoryBytes){
++            auto old=std::move(entries_.front());entries_.pop_front();
++            bytes_-=old->atlas.size();
++            if(old->full){base_=std::move(old);continue;}
++            if(!base_)continue;
++            // A pending upload may still own the old snapshot. Never change it under a reader.
++            if(base_.use_count()!=1)base_=std::make_shared<HudEntry>(*base_);
++            hudApply(*old,base_->atlas.data());
++            base_->serial=old->serial;
++            if(old->readable){base_->readable=true;base_->head=old->head;}
++        }
 +        return serial_;
 +    }
-+    // Every entry up to `serial`, oldest first. lost: one or more went missing since the call before.
-+    std::vector<std::shared_ptr<const HudEntry>> take(uint64_t serial,bool& lost){
++    // Only complete inputs can advance the checkpoint or the GPU texture. Reject a truncated upload,
++    // including an invalid tile index, before it can be folded into the next picture.
++    static bool valid(const HudEntry& e){
++        if(e.full)return e.readable&&e.tiles.empty()&&e.atlas.size()==kFrameBytes;
++        if(e.tiles.size()>second::kTiles||e.atlas.size()!=hudAtlasRows(e.tiles.size())*kHudW*4u)return false;
++        return std::all_of(e.tiles.begin(),e.tiles.end(),[](unsigned t){return t<second::kTiles;});
++    }
++    std::vector<std::shared_ptr<const HudEntry>> read(uint64_t after,uint64_t through){
 +        std::vector<std::shared_ptr<const HudEntry>> out;
 +        std::lock_guard lock(m_);
-+        while(!entries_.empty()&&entries_.front()->serial<=serial){out.push_back(std::move(entries_.front()));entries_.pop_front();}
-+        if(!out.empty()||entries_.empty()){lost=lost_;lost_=false;}else lost=false;   // told with the entries it concerns
++        if(base_&&after<base_->serial&&base_->serial<=through)out.push_back(base_);
++        for(const auto& e:entries_){
++            if(e->serial>through)break;
++            if(e->serial>after)out.push_back(e);
++        }
 +        return out;
 +    }
 +    uint64_t serial(){std::lock_guard lock(m_);return serial_;}
-+    void clear(){std::lock_guard lock(m_);entries_.clear();lost_=false;}
-+    // The graph's copy wants the whole picture with the next readable packet (it starts, or it lost an entry).
++    void clear(){std::lock_guard lock(m_);entries_.clear();base_.reset();bytes_=0;wantFull.store(true,std::memory_order_relaxed);}
 +    std::atomic<bool> wantFull{true};
 +private:
-+    std::mutex m_;std::deque<std::shared_ptr<HudEntry>> entries_;uint64_t serial_=0;bool lost_=false;
++    std::mutex m_;std::deque<std::shared_ptr<HudEntry>> entries_;std::shared_ptr<HudEntry> base_;
++    uint64_t serial_=0;size_t bytes_=0;
 +};
 +inline HudMailbox& hudMailbox(){static HudMailbox m;return m;}
 +
@@ -5155,20 +5183,21 @@ index 0000000000000000000000000000000000000000..39d459213dc4f044a8524e6e3eb92284
 +    // serial: the newest data picture the capture thread had read when it handed this game picture over. pieces: the
 +    // picture is one of the console's pick pictures.
 +    Out picture(uint64_t serial,bool pieces,uint64_t now){
-+        Out o;bool lost=false;
-+        const auto entries=hudMailbox().take(serial,lost);
-+        // Entries this copy never saw went to another graph's (this graph was put aside and is back): as lost.
-+        if(!entries.empty()?entries.front()->serial!=last_+1u:serial>last_)lost=true;
-+        if(!entries.empty())last_=entries.back()->serial;else if(serial>last_)last_=serial;
-+        if(lost)needFull_=true;
++        Out o;
++        const bool rewind=serial<last_;
++        if(rewind){last_=0;needFull_=true;show_={};}
++        const auto entries=hudMailbox().read(last_,serial);
 +        for(const auto& e:entries){
++            if(e->serial!=last_+1u){needFull_=true;show_={};o.apply.clear();}
++            last_=e->serial;
 +            show_.onEntry(*e);
 +            if(e->full){needFull_=false;o.apply.clear();o.apply.push_back(e);}
 +            else if(!needFull_&&!e->tiles.empty())o.apply.push_back(e);
 +        }
-+        if(lost&&needFull_)hudMailbox().wantFull.store(true,std::memory_order_relaxed);
-+        o.lay=show_.picture(pieces,hudAsk().plainKnown(now));o.plain=show_.withoutFrameGeneration();
-+        o.changed=o.lay!=was_;was_=o.lay;o.white=show_.white;o.exponent=show_.exponent;
++        if(last_!=serial){needFull_=true;show_={};o.apply.clear();last_=0;}
++        if(needFull_&&serial)hudMailbox().wantFull.store(true,std::memory_order_relaxed);
++        o.lay=show_.picture(pieces,hudAsk().plainKnown(now))&&!needFull_;o.plain=show_.withoutFrameGeneration();
++        o.changed=rewind||o.lay!=was_;was_=o.lay;o.white=show_.white;o.exponent=show_.exponent;
 +        return o;
 +    }
 +    bool whole()const{return !needFull_;}   // the copy holds the kept picture (else: what it held before, or nothing)
@@ -5179,10 +5208,10 @@ index 0000000000000000000000000000000000000000..39d459213dc4f044a8524e6e3eb92284
 +}  // namespace veyra::extguide
 diff --git a/include/veyra/pipeline/ExtGuideHudStage.h b/include/veyra/pipeline/ExtGuideHudStage.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..82f9dd2272319ea2730ecb16f6feb68389e21163
+index 0000000000000000000000000000000000000000..aaf11c898ffeb8944de4aef708ae665bf5b08918
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideHudStage.h
-@@ -0,0 +1,249 @@
+@@ -0,0 +1,252 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +#pragma once
@@ -5199,7 +5228,7 @@ index 0000000000000000000000000000000000000000..82f9dd2272319ea2730ecb16f6feb683
 +// The frames are the screen's codes already (PQ, BT.2020, 10 bits): frame generation needs them so. "Last" therefore
 +// means after every other pass that writes them, and the rule runs on those codes (shaders/ExtGuideHudLay.hlsl).
 +// Made at the graph's set-up, because the presenter makes its views of the real frames once: a graph has this stage
-+// from its start or never. Only for an HDR10 output of 3840x2160. Without it nothing is asked of the console
++// from its start or never. For HDR10 or SDR output at 3840x2160. Without it nothing is asked of the console
 +// (hudStageFlag) and the app shows the pictures as before.
 +#include <d3d12.h>
 +#include <wrl/client.h>
@@ -5289,14 +5318,17 @@ index 0000000000000000000000000000000000000000..82f9dd2272319ea2730ecb16f6feb683
 +        // The graph that processes pictures is the one in use: the flag is its own again after another graph's stage had it.
 +        hudStageOwner().store(id_,std::memory_order_relaxed);hudStageFlag().store(true,std::memory_order_relaxed);
 +        now_=feed_.picture(serial,pieces,nowMs);
-+        bool whole=filled_;
++        if(!feed_.whole()){
++            pending_.clear();filled_=false;keep_.reset();laidBefore_=both_=false;
++        }
++        bool whole=filled_||(!pending_.empty()&&pending_.front()->full);
 +        for(auto& e:now_.apply){
-+            if(e->full){pending_.clear();whole=whole||e->atlas.size()==size_t(kHudW)*4u*kHudH;}
++            if(e->full){pending_.clear();whole=true;}
 +            pending_.push_back(std::move(e));
 +        }
 +        now_.apply.clear();
 +        // Nothing is laid over from a copy that never held the whole kept picture (a new graph's first pictures).
-+        now_.lay=now_.lay&&whole;now_.changed=now_.lay!=was_;was_=now_.lay;
++        now_.lay=now_.lay&&whole;now_.changed=now_.changed||now_.lay!=was_;was_=now_.lay;
 +        ++pictures_;laid_+=now_.lay?1u:0u;plain_+=now_.plain?1u:0u;switches_+=now_.changed?1u:0u;
 +        return now_;
 +    }
@@ -5386,7 +5418,7 @@ index 0000000000000000000000000000000000000000..82f9dd2272319ea2730ecb16f6feb683
 +        HudGathered g;Up* u=nullptr;
 +        if(!pending_.empty()){
 +            u=&up_[upNext_++%kUpRing];
-+            if(!u->ptr||u->bytes<kWholeBytes){pending_.clear();feed_.start();u=nullptr;}   // never: the buffers are made with the stage
++            if(!u->ptr||u->bytes<kWholeBytes){pending_.clear();feed_.start();filled_=false;keep_.reset();laidBefore_=both_=false;u=nullptr;}   // never: the buffers are made with the stage
 +            else{g=hudGather(pending_,u->ptr);pending_.clear();}
 +        }
 +        // Without the blend (extguide.ini hudblend=0, or a graph with no generated frames) the layer before is not kept:
@@ -21037,10 +21069,10 @@ index 0000000000000000000000000000000000000000..f63e50164180b979280a336d97975857
 +}
 diff --git a/tools/extguide/mac/hud_stage_test.cpp b/tools/extguide/mac/hud_stage_test.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..2fefe0081838f1493cd766db588a73d7967b0a36
+index 0000000000000000000000000000000000000000..9015a7a0a6c65f655125a1538bc2856a97515cb2
 --- /dev/null
 +++ b/tools/extguide/mac/hud_stage_test.cpp
-@@ -0,0 +1,292 @@
+@@ -0,0 +1,325 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +// The HUD layer's stage (HudStage in ExtGuideHudStage.h) run on the host over a made-up D3D12 (fake_d3d12/), whose lists
@@ -21115,7 +21147,7 @@ index 0000000000000000000000000000000000000000..2fefe0081838f1493cd766db588a73d7
 +struct Graph {
 +    std::string name;HudStage stage;pipeline::StateTracker tracker;pipeline::DescriptorStager stager;ID3D12Device device;
 +    ID3D12Resource source[2],frames[6];ID3D12GraphicsCommandList list;unsigned parity=0;bool prevValid=false;
-+    uint64_t lastSerial=0;bool synced=false,filledEver=false,gap=false;
++    unsigned overlays=0;
 +    // what the dispatches showed when they RAN
 +    std::map<uint64_t,uint64_t> realHud;std::map<uint64_t,bool> realLay;std::map<uint64_t,uint64_t> realBefore;uint64_t lastReal=0;
 +    std::map<uint64_t,uint64_t> wantHud;std::map<uint64_t,bool> wantLay;std::map<uint64_t,unsigned> ofAt;
@@ -21149,8 +21181,11 @@ index 0000000000000000000000000000000000000000..2fefe0081838f1493cd766db588a73d7
 +            const uint64_t h=hashOf(hud->bytes);
 +            realHud[frame]=h;realLay[frame]=(flags&1u)!=0;realBefore[frame]=lastReal;lastReal=frame;
 +            CHECK(realLay[frame]==wantLay[frame]);
-+            if(wantHud.count(frame))CHECK(h==wantHud[frame]);                 // a graph in step with the capture shows the kept picture of its serial
-+            else if(flags&1u)++staleLaid;                                     // laid over from a copy that is not in step (after entries were lost)
++            if(wantHud.count(frame))CHECK(h==wantHud[frame]);
++            if(flags&1u){
++                ++overlays;
++                if(!wantHud.count(frame)||h!=wantHud[frame])++staleLaid;
++            }
 +        }else{
 +            ++gens;CHECK(b.pass=="ExtGuideHudLayGenerated.dxil"&&sub>=1);CHECK(b.uav==b.srv+2&&b.srv%3u==0&&b.heap->slot[b.uav]==&frames[b.srv/3u]);
 +            ID3D12Resource* before=b.heap->slot[b.srv+1];beforeRes=before;
@@ -21172,7 +21207,7 @@ index 0000000000000000000000000000000000000000..2fefe0081838f1493cd766db588a73d7
 +
 +struct World {
 +    // ownPlain: pictures the stage reported as all interface or just after; lists of frames older than inFlight may still wait
-+    Queue q;Capture cap;uint64_t frame=0,taken=0;uint64_t ownPlain=0;uint64_t now=1000;unsigned inFlight=2;
++    Queue q;Capture cap;uint64_t frame=0;uint64_t ownPlain=0;uint64_t now=1000;unsigned inFlight=2;
 +    // One call of EnhanceGraph::process for graph g. resetFg: a pair without frame generation for a reason of the graph's
 +    // own (a cut, a skipped pair). of: output frames per game picture. fail: process() returns after picture(), before real().
 +    void process(Graph& g,bool pieces,bool resetFg,unsigned of,bool fail=false){
@@ -21180,14 +21215,8 @@ index 0000000000000000000000000000000000000000..2fefe0081838f1493cd766db588a73d7
 +        if(frame>inFlight)q.runUpTo(frame-inFlight);          // EnhanceGraph::process waits for the frame two back (inFlight=2)
 +        if(rnd()%3u==0)q.runUpTo(frame-1u);                   // ... and the GPU is often quicker than that
 +        const uint64_t serial=cap.serial;
-+        // what this graph will have taken: is it in step with the capture after this picture?
-+        bool gotFull=false;
-+        for(uint64_t s=std::max(g.lastSerial,taken)+1u;s<=serial;++s)if(cap.fullAt.count(s)&&cap.fullAt[s])gotFull=true;   // only entries no other graph took
-+        taken=std::max(taken,serial);
-+        if(g.gap){g.synced=false;g.gap=false;}                // another graph took entries since: lost until the whole picture comes
-+        if(gotFull){g.synced=true;g.filledEver=true;}
++        // The capture is the oracle, independently of how the graphs exchange updates.
 +        const bool headerLay=serial&&cap.layAt.count(serial)?cap.layAt[serial]:false;
-+        g.lastSerial=serial;
 +        g.list.tag=frame<<4;
 +        const auto& out=g.stage.picture(serial,pieces,now);
 +        // EnhanceGraph.cpp (egHudReset) is not built here: its rule is written out the same way. A picture laid over and one
@@ -21196,8 +21225,8 @@ index 0000000000000000000000000000000000000000..2fefe0081838f1493cd766db588a73d7
 +        const bool hudReset=out.changed||(out.plain&&!hudInterfaceFg().load());
 +        g.noFg[frame]=out.plain&&!hudInterfaceFg().load();ownPlain+=out.plain?1u:0u;
 +        if(fail)return;                                        // the real app rebuilds the graph after this; see the caller
-+        g.wantLay[frame]=pieces&&headerLay&&g.filledEver;
-+        if(g.synced)g.wantHud[frame]=cap.hashAt[serial];
++        g.wantLay[frame]=pieces&&headerLay;
++        if(serial)g.wantHud[frame]=cap.hashAt[serial];
 +        g.ofAt[frame]=of;g.blendOn[frame]=hudBlend().load();
 +        g.stage.real(&g.list,g.tracker,g.parity);
 +        q.submit(frame,g.list);
@@ -21258,7 +21287,7 @@ index 0000000000000000000000000000000000000000..2fefe0081838f1493cd766db588a73d7
 +            if(n%61u==45u){
 +                Graph* other=g==a.get()?b.get():a.get();
 +                if(other==b.get()&&!bMade){b->make("B");bMade=true;b->stage.announce();}
-+                g=other;g->prevValid=false;g->gap=true;++switches;
++                g=other;g->prevValid=false;++switches;
 +            }
 +            const bool resetFg=rnd()%7u==0;
 +            w.process(*g,true,resetFg,2u+rnd()%3u);
@@ -21321,11 +21350,47 @@ index 0000000000000000000000000000000000000000..2fefe0081838f1493cd766db588a73d7
 +            "blend (at %u of them the two layers differ), %u with the layer alone, %u without the blend although both real frames were laid over and "
 +            "hudblend was on; the stage counted %llu blended\n",
 +            x->name.c_str(),x->reals,x->staleLaid,x->gens,x->blended,x->blendedDiffer,x->alone,x->missed,(unsigned long long)x->stageBlended);
++        std::printf("verified %u real HUD overlays, stale %u\n",x->overlays,x->staleLaid);
++        CHECK(x->staleLaid==0);
 +        CHECK(x->missed==0);
 +        CHECK(x->stageBlended==x->blended);
 +    }
 +    std::printf("%u pictures (and %u more in the three runs above), graphs switched %u times, lists of up to %u frames waiting; GPU faults: %d\n",
 +        pictures,offPictures+onPictures+menuPictures,switches,inFlight,fakeFaults());
++    // Malformed full and tile uploads cannot replace a good layer, nor can an old
++    // serial read a future snapshot. A new full layer must re-enable the overlay.
++    {
++        auto& box=hudMailbox();
++        HudFeed feed;feed.start();
++        w.cap.packet(tilesOf(1),5);
++        const auto start=w.cap.serial;
++        auto first=feed.picture(start,true,w.now);
++        CHECK(first.lay&&first.apply.size()==1&&first.apply.front()->full);
++        for(size_t j=0;j<HudMailbox::kMost+6;++j)w.cap.packet(tilesOf(1),5);
++        CHECK(hashOf(first.apply.front()->atlas)==w.cap.hashAt[start]);  // pending upload stayed immutable
++        auto next=feed.picture(w.cap.serial,true,w.now);
++        std::vector<uint8_t> restored(kBytes);
++        for(const auto& e:next.apply)hudApply(*e,restored.data());
++        CHECK(next.lay&&hashOf(restored)==w.cap.hashAt[w.cap.serial]);
++        CHECK(!feed.picture(start,true,w.now).lay&&!feed.whole());
++        CHECK(feed.picture(w.cap.serial,true,w.now).lay&&feed.whole());
++        CHECK(feed.picture(w.cap.serial,true,w.now).apply.empty());
++        for(unsigned kind=0;kind<3;++kind){
++            auto bad=std::make_shared<HudEntry>();bad->readable=true;bad->head=header(1,5);
++            if(kind==0)bad->full=true;
++            if(kind==1)bad->tiles={3};
++            if(kind==2){bad->tiles={uint16_t(second::kTiles)};bad->atlas.resize(hudAtlasRows(1)*kRowBytes);}
++            auto gap=feed.picture(box.push(bad),true,w.now);
++            CHECK(!gap.lay&&gap.changed&&!feed.whole()&&gap.apply.empty()&&box.wantFull.load());
++            auto delta=std::make_shared<HudEntry>();delta->readable=true;delta->head=header(2,5);
++            CHECK(!feed.picture(box.push(delta),true,w.now).lay&&!feed.whole());
++            w.cap.packet(tilesOf(1),5);
++            auto back=feed.picture(w.cap.serial,true,w.now);
++            CHECK(back.lay&&back.changed&&feed.whole()&&back.apply.size()==1);
++            CHECK(hashOf(back.apply.front()->atlas)==w.cap.hashAt[w.cap.serial]);
++        }
++        std::printf("checked pending upload, expired and repeated serials, malformed full and tile updates, recovery\n");
++    }
 +    // reset() with nothing waiting lets go of everything
 +    a->stage.reset();if(bMade)b->stage.reset();
 +    unsigned alive=0;for(auto* r:pipeline::fakeAll())alive+=r->dead?0u:1u;
@@ -21335,10 +21400,10 @@ index 0000000000000000000000000000000000000000..2fefe0081838f1493cd766db588a73d7
 +}
 diff --git a/tools/extguide/mac/hud_test.cpp b/tools/extguide/mac/hud_test.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..41e8344ca09193017854ea4dc69380b9fd5a14b2
+index 0000000000000000000000000000000000000000..4161936f9a7fabb3bc1be97b494f6aa56edd74d5
 --- /dev/null
 +++ b/tools/extguide/mac/hud_test.cpp
-@@ -0,0 +1,997 @@
+@@ -0,0 +1,995 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +// The HUD layer's CPU side (ExtGuideHud.h, and the reader of HUD records in ExtGuide40.h) against the reference codec
@@ -21882,22 +21947,21 @@ index 0000000000000000000000000000000000000000..41e8344ca09193017854ea4dc69380b9
 +    std::vector<uint64_t> sums; Bytes end;
 +    { App live; for (const auto& packet : packets) { live.group(packet); sums.push_back(pictureSum(live.shown)); } end = live.shown; }
 +    // A graph that misses pictures: a few, then far more than the mailbox holds.
-+    unsigned lostRounds = 0, fulls = 0, compared = 0;
++    unsigned restored = 0, fulls = 0, compared = 0;
 +    {
 +        App late; std::mt19937 rng(61);
 +        for (unsigned step = 0; step < steps; ++step) {
 +            late.data(packets[step]); fulls += late.last && late.last->full;
 +            const bool takes = step < 3 || step + 1 == steps || rng() % (step % 35 < 12 ? 3 : 60) == 0;
 +            if (!takes) continue;
-+            const bool whole = late.feed.whole(); late.picture(); lostRounds += whole && !late.feed.whole();
-+            if (late.feed.whole()) { CHECK(pictureSum(late.shown) == sums[step]); ++compared; }
++            late.picture();
++            CHECK(late.feed.whole() && pictureSum(late.shown) == sums[step]);
++            restored += step && !late.out.apply.empty() && late.out.apply.front()->full;
++            ++compared;
 +        }
-+        // (if the last take found entries lost, the whole picture comes with the next packet)
-+        if (!late.feed.whole()) { late.group(packetOf(s, layer, frame++)); late.group(packetOf(s, layer, frame++));
-+            late.group(packetOf(s, layer, frame++)); late.group(packetOf(s, layer, frame++)); CHECK(late.feed.whole()); }
-+        else CHECK(!std::memcmp(late.shown.data(), end.data(), kLayerBytes));
++        CHECK(!std::memcmp(late.shown.data(), end.data(), kLayerBytes));
 +    }
-+    CHECK(lostRounds >= 1 && fulls >= 2 && compared >= 8);
++    CHECK(restored >= 1 && fulls == 1 && compared >= 8);
 +    // A graph that starts asks for the whole picture and gets it with the next packet; so does a new capture.
 +    {
 +        App app;
@@ -21909,7 +21973,7 @@ index 0000000000000000000000000000000000000000..41e8344ca09193017854ea4dc69380b9
 +        fresh.before(app.reader); CHECK(app.reader.hudFull);
 +    }
 +    std::printf("hand-over: a graph that takes its game pictures late and many at once has the same copy as one that takes every picture, at each of %u takes; "
-+        "entries were lost %u times and the whole picture came instead (%u times in all, the first at the start)\n", compared, lostRounds, fulls);
++        "%u immediate catch-ups, %u complete capture upload at startup\n", compared, restored, fulls);
 +}
 +// 7 ------------------------------------------------------------------------------------------------------------------
 +static HudHeader header(uint64_t frame, uint8_t bits, uint8_t rule = 1, uint32_t check = kHudNoCheck) {
@@ -22150,21 +22214,20 @@ index 0000000000000000000000000000000000000000..41e8344ca09193017854ea4dc69380b9
 +        CHECK(app.last && app.last->readable && !app.out.lay && app.out.changed);
 +        hudStageFlag().store(false); app.data(packets[5]); CHECK(!app.last && !app.reader.hud);
 +    }
-+    // A graph put aside while another graph's stage took the entries: back, it sees that entries went elsewhere, keeps
-+    // what it has for that picture, and gets the whole picture with the next packet.
++    // Both graphs must show the right layer on their very first picture back, including a shared serial.
 +    {
 +        App app;
 +        for (unsigned n = 0; n < 4; ++n) app.group(packets[n]);
 +        HudFeed other; other.start(); Bytes theirs(kLayerBytes, 0);
 +        for (unsigned n = 4; n < 9; ++n) { app.data(packets[n]); for (const auto& e : other.picture(app.capture.serial, true, app.now).apply) hudApply(*e, theirs.data()); }
 +        CHECK(other.whole() && pictureSum(theirs) == sums[8]);
-+        CHECK(app.feed.whole()); app.picture(); CHECK(!app.feed.whole() && pictureSum(app.shown) == sums[3]);
-+        app.group(packets[9]); CHECK(app.last && app.last->full && app.feed.whole() && pictureSum(app.shown) == sums[9]);
++        CHECK(app.feed.whole()); app.picture(); CHECK(app.feed.whole() && app.out.lay && pictureSum(app.shown) == sums[8]);
++        app.group(packets[9]); CHECK(app.last && !app.last->full && app.feed.whole() && pictureSum(app.shown) == sums[9]);
 +        app.group(packets[10]); CHECK(!app.last->full && pictureSum(app.shown) == sums[10]);
 +    }
 +    std::printf("the heartbeat's word: 7 and 8 go out as 11 and 12 (9 and 10 with hud=1, 13 and 14 while the console's check is over its limit) only while a graph's HUD stage listens, "
 +        "every other word as it is; a stage that stops listening for two packets, hud switched to 0 while it listens, and a graph that was put "
-+            "aside: the copy is the layer again with the next packet\n");
++            "aside: both graphs show the correct layer immediately\n");
 +}
 +
 +// What waits for the graph's texture, gathered into one picture and copied in runs (hudGather, hudRuns): the texture
