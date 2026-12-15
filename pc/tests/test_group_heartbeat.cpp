@@ -32,10 +32,10 @@ int main(int argc,char** argv){
     assert(guard.sample(groupClock(),true,true,{true,false,2,mode,!wide})==S::Hold);
     while(!stops&&groupClock()-start<7000)std::this_thread::sleep_for(std::chrono::milliseconds(5));
     assert(stops==1&&record=='1'&&guard.state(groupClock())==P::Stopping);
-    while(guard.state(groupClock())!=P::Done&&groupClock()-start<9500){
+    while(guard.state(groupClock())!=P::Done&&groupClock()-start<12000){
         assert(guard.sample(groupClock(),true,false,{})==S::Hold||guard.state(groupClock())==P::Done);
         std::this_thread::sleep_for(std::chrono::milliseconds(8));
     }
-    assert(stops==2&&record=='0'&&guard.sample(groupClock(),true,false,{})==S::Plain);
-    std::cout<<"PASS profile "<<expectedGroup<<", real heartbeat thread against mock helper, startup before game, exact file, first stop lost, retry, record and drain\n";
+    assert(stops==4&&record=='0'&&guard.sample(groupClock(),true,false,{})==S::Plain);
+    std::cout<<"PASS profile "<<expectedGroup<<", real heartbeat thread against mock helper, startup before game, exact file, lost stop, ambiguous refusal, stale reply, retry, record and drain\n";
 }

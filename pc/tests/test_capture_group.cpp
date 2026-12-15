@@ -38,6 +38,29 @@ static void trace(const char* path){
                 const auto save=buf[i];buf[i]=uint16_t((1004<<6)-save);
                 assert(!packedDataMarker(v)&&!parsePackedHeader5(v).ok);buf[i]=save;
             }
+            // Simulate a scaler changing the first row in either direction.
+            // The request is armed, but no unplaced sample may reach the graph.
+            for(auto sizes:{std::pair{1920,2560},std::pair{2560,1920}}){
+                CaptureGroup scaled;scaled.open(group,false);
+                assert(scaled.sample(now,true,false,{})==S::Plain&&scaled.begin(now));scaled.onReply(now);
+                std::vector<uint16_t> y(2560,64u<<6);
+                for(int x=0;x<1920;++x)y[x]=buf[(x*sizes.first)/sizes.second];
+                auto r=v;r.y=reinterpret_cast<uint8_t*>(y.data());
+                assert(!parsePackedHeader5(r).ok);
+                for(int tick=0;tick<=1150;tick+=8)
+                    assert(scaled.sample(now+tick,true,dataHeaderKind(r)!=0,parsePackedHeader5(r))==S::Hold);
+                assert(scaled.state(now+1150)==P::Stopping);
+            }
+            for(unsigned mode=0;mode<16;++mode){
+                // A fresh checksum on every mode and reserved-bit combination.
+                uint32_t t[3]={w[0],w[1],(w[2]&~4095u)|(mode<<8)};
+                uint8_t check=0;
+                for(unsigned i=0;i<88;++i){check^=uint8_t(((t[i/32]>>(31-i%32))&1)<<7);
+                    check=uint8_t((check<<1)^((check&128)?7:0));}
+                t[2]|=check;sampleBits(buf.data(),t);assert(dataHeaderKind(v)==2);
+                CaptureGroup changed;changed.open(group,false);changed.sample(now,true,false,{});assert(changed.begin(now));
+                assert(changed.sample(now,true,true,parsePackedHeader5(v))==(((w[2]>>8)&15u)==mode?S::Data:S::Hold));
+            }
             // Unknown version and reserved bit, correct CRC. Hide even when strict decoding refuses it.
             uint32_t future[3]={w[0]|0x00a00000u,w[1],(w[2]&~255u)|256u};
             uint8_t crc=0;
@@ -68,7 +91,7 @@ static void trace(const char* path){
         now+=33;
     }
     assert(rows==320&&guard.state(now+251)==P::Stopping);
-    std::cout<<"PASS group "<<group<<" sender -> P010 -> reader -> delivery, "<<rows<<" groups, wrap, all phases, damaged and unknown headers\n";
+    std::cout<<"PASS group "<<group<<" sender -> P010 -> reader -> delivery, "<<rows<<" groups, wrap, all phases, both scaled directions, all mode bits, damaged and unknown headers\n";
 }
 static void wide(){
     const unsigned pitch=2576,uvPitch=2624,off=pitch*1440+32;
@@ -101,8 +124,9 @@ static void safety(){
     const std::string list=R"json({"mods":[{"index":8,"name":"Motion data for Veyra"},{"index":10,"name":"Motion data: pieces picture (leave on)"},{"index":11,"name":"Motion data: 1080p 60 Hz at 30 fps (leave on)"}]})json";
     assert(groupFile(list,3)&&!groupFile(list,2)&&!groupFile(list,4)&&!groupFile(list+list,3)&&!groupFile(list.substr(0,list.size()-1),3));
     assert(!groupFile("{\"truncated\":true,"+list,3));
-    for(const char* state:{"off","refused","not_allowed","no_game"})assert(groupOff(state));
-    for(const char* state:{"","waiting","on","setting_up","timeout"})assert(!groupOff(state));
+    for(const char* state:{"off","not_allowed","no_game"})assert(groupOff(state,"0"));
+    for(const char* state:{"","refused","waiting","on","setting_up","timeout"})assert(!groupOff(state,"0"));
+    assert(groupOff("no_game","12")&&!groupOff("off","12")&&!groupOff("not_allowed",""));
     std::mt19937 rng(314159);CaptureGroup g;
     g.open(3,false);g.sample(100,true,false,{});assert(g.begin(100));
     for(int t=100;t<350;t+=10)assert(g.sample(t,true,true,{true,false,4,1,false})==S::Data);

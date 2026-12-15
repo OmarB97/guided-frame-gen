@@ -26,7 +26,7 @@ inline bool WinHttpSendRequest(HINTERNET,const wchar_t*,DWORD,void* data,DWORD s
         if(body.find("\"alive\":0")!=std::string::npos){
             assert(body.find("\"group\"")==std::string::npos);
             if(++stops==1)return false;
-            state="off";
+            state=stops==2?"refused":"off";
         }else if(expectedGroup==1){
             assert(body.find("\"group\"")==std::string::npos);
             assert(body.find("\"pieces\":8")!=std::string::npos&&record=='1');
@@ -40,7 +40,7 @@ inline bool WinHttpSendRequest(HINTERNET,const wchar_t*,DWORD,void* data,DWORD s
             assert(body.find("\"pieces\":8")!=std::string::npos&&record=='1');
             ++asks;state="on";
         }
-        reply="{\"ok\":true,\"state\":\""+state+"\",\"value\":8}";
+        reply="{\"ok\":true,\"state\":\""+state+"\",\"value\":"+(stops==0||stops==3?"8}":"0}");
     }
     return true;
 }

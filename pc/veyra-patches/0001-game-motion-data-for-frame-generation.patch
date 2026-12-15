@@ -2099,10 +2099,10 @@ index 0000000000000000000000000000000000000000..5a698c59ceacd9b22deb605f9b35cb26
 +}
 diff --git a/include/veyra/pipeline/ExtGuideCaptureGroup.h b/include/veyra/pipeline/ExtGuideCaptureGroup.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..e09c3b47e45eaaace768b884a8456885cd585871
+index 0000000000000000000000000000000000000000..d9d946bdc7bb728dbb2b18062713f4b4b1911ee1
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideCaptureGroup.h
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,160 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +#pragma once
@@ -2130,8 +2130,10 @@ index 0000000000000000000000000000000000000000..e09c3b47e45eaaace768b884a8456885
 +    return first!=std::string::npos&&list.find(" at 30 fps (leave on)",first+1)==std::string::npos&&
 +        unique(name)&&unique("Motion data: pieces picture (leave on)")&&unique("Motion data for Veyra");
 +}
-+inline bool groupOff(const std::string& state){
-+    return state=="off"||state=="no_game"||state=="not_allowed"||state=="refused";
++inline bool groupOff(const std::string& state,const std::string& value){
++    // A refusal can also mean no matching file or a failed allocation before
++    // any values were processed. A closed game can leave a stale value in the reply.
++    return state=="no_game"||((state=="off"||state=="not_allowed")&&value=="0");
 +}
 +
 +// Only the capture thread consumes slots. The heartbeat thread sets permission before
@@ -4271,7 +4273,7 @@ index 0000000000000000000000000000000000000000..b3186175bfc2d99cf97cb5fd7c6e2f7c
 +}
 diff --git a/include/veyra/pipeline/ExtGuideHeartbeat.h b/include/veyra/pipeline/ExtGuideHeartbeat.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..ef32da36d0c66a36c86c1b049f36ad0c0a4adfa1
+index 0000000000000000000000000000000000000000..5d260638c94deab4eed82bffd84d3d77f4e8ed1d
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideHeartbeat.h
 @@ -0,0 +1,280 @@
@@ -4476,7 +4478,7 @@ index 0000000000000000000000000000000000000000..ef32da36d0c66a36c86c1b049f36ad0c
 +        noteState(code==0?"no-reply":code!=200?"http-"+std::to_string(code):field(rep,"state")+(ok?"":" (not ok)"));
 +        if(ok&&(group||pending_||stopping_)){
 +            const auto state=field(rep,"state");
-+            if(!alive&&groupOff(state)){
++            if(!alive&&groupOff(state,field(rep,"value"))){
 +                captureGroup().confirmed(nowMs());
 +                if(groupJournal(journal_,false))pending_=false;
 +            }else if(alive&&state=="on")captureGroup().onReply(nowMs());
