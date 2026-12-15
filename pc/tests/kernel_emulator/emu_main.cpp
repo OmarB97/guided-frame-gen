@@ -43,7 +43,7 @@ void write_wire(const uint8* descriptor,const uint* packet,uint word0,uint word1
 #ifdef S2_SCENE
 int pick_main(int argc,char** argv);
 #endif
-static constexpr unsigned GW=2560,GH=1440,QF=11445614,SX=174763,CAP=2073248;
+static constexpr unsigned GW=2560,GH=1440,QF=11445614,SX=174763,CAP=2069152,WIRE=2073248;   // CAP: the packet's room; WIRE: the bytes behind the header row, of which the last 4,096 are the camera
 static std::vector<float> gMotion(GW*GH*2),gDepth(GW*GH);static std::vector<uint8_t> gWire(1920*1080);
 float2 emu_motion(uint2 xy){if(xy.x>=GW||xy.y>=GH)throw std::runtime_error("motion read out of range");return HOST_F2(gMotion[(xy.y*GW+xy.x)*2],gMotion[(xy.y*GW+xy.x)*2+1]);}
 float emu_depth(uint2 xy){if(xy.x>=GW||xy.y>=GH)throw std::runtime_error("depth read out of range");return gDepth[xy.y*GW+xy.x];}
@@ -215,7 +215,8 @@ int main(int argc,char**argv)try{
     constexpr size_t blockWords=(32768+8160*4096)/4;
     std::vector<uint8_t> qf(QF+64,0xa5);std::vector<uint32_t> storage(blockWords+8160*3,0xcdcdcdcd),packet(2073344/4,0x77777777),shifts(512);
     uint32_t* const blocks=storage.data();uint32_t* const offsets=blocks+blockWords;
-    shiftTable(shifts.data());uint8 desc[2]{};
+    shiftTable(shifts.data());uint8 desc[40]{};   // the descriptor, then the camera at +0x3c0 (word 240): 320 bytes of a pattern
+    for(unsigned i=240;i<320;++i)reinterpret_cast<uint32_t*>(desc)[i]=0x9e3779b1u*(i+1)^0x5bd1e995u*(frameLo+7);
     // The 32 words behind the encoder's directory. The last is the running total of the scene build's check: its
     // encoder must leave it alone, every other build's encoder clears it with the rest.
     constexpr uint32_t totalBefore=0xfedcba98u;blocks[8160+31]=totalBefore;
@@ -346,7 +347,15 @@ int main(int argc,char**argv)try{
     for(unsigned gy=0;gy<135;++gy)for(unsigned gx=0;gx<240;++gx){emu::st().gx=gx;emu::st().gy=gy;for(unsigned l=0;l<64;++l){emu::st().current=l;write_wire(desc,packet.data(),w0,w1,w2);}}
     for(unsigned i=0;i<96;++i){const uint32_t w=i<32?w0:i<64?w1:w2;if(gWire[i]!=((w>>(31-(i&31)))&1u)*255u)fail("wire header bit");}
     for(unsigned i=96;i<352;++i)if(gWire[i]!=i-96)fail("wire ramp");
-    for(size_t i=0;i<1920*1080-352;++i)if(gWire[352+i]!=got[i])fail("wire payload byte "+std::to_string(i));
+    for(size_t i=0;i<CAP;++i)if(gWire[352+i]!=got[i])fail("wire payload byte "+std::to_string(i));
+    {   // the camera: CAM1, the 320 bytes, the same 320 bytes, zeros; the packet buffer's bytes behind CAP (0x77) must not appear
+        const uint8_t* cam=reinterpret_cast<const uint8_t*>(desc)+960;const uint8_t* tail=gWire.data()+352+CAP;
+        if(std::memcmp(tail,"CAM1",4))fail("camera mark");
+        if(std::memcmp(tail+4,cam,320))fail("camera first copy");
+        if(std::memcmp(tail+324,cam,320))fail("camera second copy");
+        for(size_t i=644;i<WIRE-CAP;++i)if(tail[i])fail("camera tail not zero at "+std::to_string(i));
+        if(352+WIRE!=1920*1080)fail("wire size");
+    }
     if(!five){
     auto dec=sc::decodeFrame(fit->packet,info);if(!dec)fail("cpu decode envelope");
     for(unsigned t=0;t<8160;++t){if(bool(dec->tiles[t])!=bool(fit->kept[t]))fail("decode presence");

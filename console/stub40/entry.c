@@ -96,6 +96,11 @@ _Static_assert(M40_TABLES%M40_PIECE_BANKS==0,"a table page fixes its pieces pict
  * first) and the size it registered them with. Read only. */
 enum {M40_PIECES_OFF=0xe7c7ffd,M40_SCREENS_OFF=0xe3bee20,M40_SCREEN_W_OFF=0xe7bba84,M40_SCREEN_H_OFF=0xe7bba88,
       M40_SOURCE_W=3840,M40_SOURCE_H=2160,M40_PIECES_ARGS=0xa00};
+/* The game's copy of the main picture's camera (read only), where its first bytes go in a table page, and how many:
+ * world, view, projection and camera matrices, 64 bytes each, then 64 bytes more. The wire pass reads them through
+ * its descriptor pointer, which is the page + 0x840 (../packer/slot2_wire.cl, W_CAMERA_WORD). */
+enum {M40_CAMERA_OFF=0xdcca1d0,M40_CAMERA_PAGE=0xc00,M40_CAMERA_BYTES=0x140};
+_Static_assert(M40_CAMERA_PAGE>=0xb18&&M40_CAMERA_PAGE+M40_CAMERA_BYTES<=M40_PAGE_BYTES&&(M40_CAMERA_PAGE-0x840)%4==0,"the camera lies behind the pass arguments in its page");
 /* Word 2 of the descriptor of a 3840 x 2160 picture: its size. */
 #define M40_SOURCE_SIZE_WORD (((M40_SOURCE_W-1u)>>2)|((M40_SOURCE_H-1u)<<14))
 /* The data pictures and our pictures are 1920 x 1080. The data passes work on half of that each way, 960 x 540, in
@@ -522,6 +527,13 @@ static void group40(MdState*s,const MdVideoApi*v,const MdFrame*f,const uint8_t*m
     MdProfile*p=&s->profile;put32(t+0x60,p->scale_x);put32(t+0x64,p->scale_y);put32(t+0x68,M40_HALF_W);put32(t+0x6c,M40_HALF_H);put32(t+0x70,p->flags);
     put32(t+0x74,p->header_static[0]);put32(t+0x78,p->header_static[1]);put32(t+0x7c,(p->header_static[2]&0xffff0000u)|((d->frames&255u)<<8)|((d->frames^255u)&255u));
     put32(t+0x118,d->frames);put32(t+0x11c,0);put32(t+0x218,d->frames);put32(t+0x21c,0);put32(t+0x318,d->frames);put32(t+0x31c,0);
+    /* The game's camera, for the PC to place a world marker's icon on every refresh (../../docs/data-format.md, "The
+     * camera"). The game keeps a copy of the main picture's camera at a fixed place in its data: it copies 0x730
+     * bytes there once per frame, and four 4 x 4 float matrices lead them. Those 0x140 bytes go into this group's
+     * table page, behind everything else in it; the wire pass sends them in the last bytes of the data picture
+     * (../packer/slot2_wire.cl). A read of the game's own data and a write into our own page: no pointer of the game
+     * is followed, nothing is checked, nothing can stop or fail. */
+    copy_bytes(t+M40_CAMERA_PAGE,(const uint8_t*)f->base+M40_CAMERA_OFF,M40_CAMERA_BYTES);
     uint32_t w0=(p->header_static[0]&~0x00f00000u)|0x00400000u,w1=p->header_static[1];
     /* The base header carries lead 1 (profile); the detail header keeps lead 2 in bits 66-67. */
     uint32_t w2=((p->header_static[2]&0xcf000000u)|0x2d000000u)|((d->frames&255u)<<16)|(0xa0u<<8);

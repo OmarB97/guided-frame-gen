@@ -5,7 +5,12 @@
 #define P_TILES 8160u
 #define P_HEADER 64u
 #define P_DIRECTORY_END 32708u
-#define P_CAPACITY 2073248u
+// The wire carries P_WIRE bytes behind the header row (slot2_wire.cl sends them as they are). The last P_CAMERA of
+// them are not the packet's: the console's CPU writes the game's camera there on each frame (../stub40/entry.c,
+// camera40; ../../docs/data-format.md, "The camera"). No pass stores into them, clears them or counts them as room.
+#define P_WIRE 2073248u
+#define P_CAMERA 4096u
+#define P_CAPACITY (P_WIRE-P_CAMERA)
 #define P_BLOCK_START 32768u
 #define P_BLOCK_BYTES 4096u
 // A build that can send EGS5 defines P_EGS5. The encoder then leaves its mode

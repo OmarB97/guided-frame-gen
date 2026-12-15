@@ -111,8 +111,15 @@ static const MdVideoApi video={attribute,register_buffers,unregister_buffers,fli
 /* A mock game image, so the real per-frame path (tick40, hook_order) runs on the host: the two descriptor
  * roots (motion M40_MV_SLOT, depth M40_Z_SLOT) lead through rt+8 -> tex+0x28 -> mem+0x18 to a 32-byte descriptor
  * whose size words are the profile's. */
+/* The game's copy of the camera in a fake game: a pattern that depends on a seed, for the tests to find in the
+ * table page of the group that read it. */
+static void fake_camera(uintptr_t game,unsigned seed){uint8_t *c=(uint8_t*)game+M40_CAMERA_OFF;for(unsigned i=0;i<M40_CAMERA_BYTES;++i)c[i]=(uint8_t)(i*7u+seed*13u+3u);}
+static int camera_is(const uint8_t *page,unsigned seed){for(unsigned i=0;i<M40_CAMERA_BYTES;++i)if(page[M40_CAMERA_PAGE+i]!=(uint8_t)(i*7u+seed*13u+3u))return 0;return 1;}
+_Static_assert(M40_CAMERA_OFF>M40_MV_SLOT+0x100,"the fake game reaches the camera");
+/* A game with a camera and no pictures (every root is empty): what a frame has when a test names no other. */
+static uintptr_t bare_game(void){static uint8_t *g;if(!g){g=calloc(1,M40_CAMERA_OFF+M40_CAMERA_BYTES);assert(g);}fake_camera((uintptr_t)g,0);return (uintptr_t)g;}
 static uintptr_t fake_game(const MdProfile *p){
-    uint8_t *g=calloc(1,M40_MV_SLOT+0x100);assert(g);
+    uint8_t *g=calloc(1,M40_CAMERA_OFF+M40_CAMERA_BYTES);assert(g);fake_camera((uintptr_t)g,0);
     static const uintptr_t roots[2]={M40_MV_SLOT,M40_Z_SLOT};
     for(unsigned i=0;i<2;++i){
         uintptr_t *rt=calloc(8,8),*tex=calloc(8,8),*mem=calloc(8,8);uint8_t *desc=calloc(1,32);assert(rt&&tex&&mem&&desc);
@@ -162,7 +169,7 @@ static MdFrame frame(uint8_t *rate,const uint8_t *src,uint32_t cadence,uint8_t h
     memset(dcb,0,sizeof dcb);put64(dcb+0x10,(uintptr_t)commands);put64(dcb+0x18,(uintptr_t)(commands+sizeof(commands)));
     MdFrame f={.ctx=(void*)0x1234,.dcb=dcb,.handle=42,.mode=9,.expected_handle=42,
         .screen_count=2,.cadence=cadence,.second_output=0,.hdr_format=0x18,
-        .setup_request=1,.run_request=1,.rate=rate,.source_header=src,.hz120=hz120};
+        .setup_request=1,.run_request=1,.rate=rate,.source_header=src,.hz120=hz120,.base=bare_game()};
     return f;
 }
 static void rate_cases(void){
@@ -220,8 +227,10 @@ static void rate_cases(void){
      for(unsigned g=1;g<2*M40_TABLES+2;++g){
         unsigned page=g%M40_TABLES,bank=g%M40_BANKS;uint8_t *t=table+page*0x1000u;
         put64(dcb+0x10,(uintptr_t)commands);memset(commands,0,sizeof commands);memcpy(before,table,sizeof before);
-        s->d.frames=91+g;group40(s,&video,&f,mv,z);
+        fake_camera(f.base,g);s->d.frames=91+g;group40(s,&video,&f,mv,z);
         assert(s->d.groups==g+1&&flip_calls==2*(g+1));
+        /* the camera the game had on this frame is in this group's page, and the page before still has its own */
+        assert(camera_is(t,g)&&(g<2||camera_is(table+((g-1)%M40_TABLES)*0x1000u,g-1)));
         for(unsigned b=0;b<M40_TABLES;++b)if(b!=page)assert(!memcmp(before+b*0x1000u,table+b*0x1000u,0x1000));
         assert((word(t+0x7c)>>8&255u)==((91+g)&255u)&&word(t+0x118)==91+g&&word(t+0x218)==91+g&&word(t+0x318)==91+g);
         static const unsigned arg_off[7]={0,0x200,0x100,0x300,0x300,0x300,0x900};   /* by pass id */
@@ -436,7 +445,8 @@ static void scene_pointers(const MdState *s){
         memcpy(p,t+0xb00,sizeof p);memcpy(&encoder_out,t+0x210,8);memcpy(&scan_out,t+0x310,8);
         assert(p[0]==(uintptr_t)t+0xa00&&p[1]==blocks+8160u*4u&&p[2]==packet&&encoder_out==blocks&&scan_out==packet);
         for(unsigned i=0xac0;i<0xb00;++i)assert(!t[i]);   /* nothing between the list and the pointers, nothing behind them */
-        for(unsigned i=0xb18;i<0x1000;++i)assert(!t[i]);
+        /* (the camera of the frame that last wrote the page is the one thing behind them: M40_CAMERA_PAGE) */
+        for(unsigned i=0xb18;i<0x1000;++i)assert(!t[i]||(i>=M40_CAMERA_PAGE&&i<M40_CAMERA_PAGE+M40_CAMERA_BYTES));
         pieces_pass_is(s,page,d->runtime->packets[page][S2_PICK_SCENE_INDEX],S2_PICK_SCENE_INDEX);
         pieces_pass_is(s,page,d->runtime->packets[page][S2_PIECES_PICK_INDEX],S2_PIECES_PICK_INDEX);}
 }
@@ -1198,7 +1208,7 @@ int main(void){
     put64(dcb+0x10,(uintptr_t)commands);put64(dcb+0x18,(uintptr_t)(commands+sizeof(commands)));
     MdFrame f={.ctx=(void*)0x1234,.dcb=dcb,.handle=42,.mode=9,.expected_handle=42,
         .screen_count=2,.cadence=33333,.second_output=0,.hdr_format=0x18,
-        .setup_request=1,.run_request=1,.rate=&rate,.source_header=src,.hz120=1};
+        .setup_request=1,.run_request=1,.rate=&rate,.source_header=src,.hz120=1,.base=bare_game()};
     MdState *bad=malloc(sizeof(*bad));assert(bad);memcpy(bad,s,sizeof(*bad));
     memset(bad->pre,0,sizeof(bad->pre));memset(bad->post,0,sizeof(bad->post));
     bad->meta_crc=md_crc32(bad->programs,sizeof(*bad)-offsetof(MdState,programs));

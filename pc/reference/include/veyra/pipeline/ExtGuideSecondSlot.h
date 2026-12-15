@@ -359,7 +359,7 @@ inline uint64_t baseFingerprint(std::span<const uint32_t> words) {
     return uint64_t(lo)|(uint64_t(hi)<<32);
 }
 inline constexpr unsigned kCols=120,kRows=68,kTiles=kCols*kRows,kFrameHeader=64;
-inline constexpr unsigned kFrameCapacity=1920*1080-352;
+inline constexpr unsigned kFrameCapacity=1920*1080-352-4096;   // the last 4,096 bytes of the data picture carry the console's camera (docs/data-format.md, "The camera")
 inline void overwrite32(Bytes& b,unsigned at,uint32_t v) {
     for(unsigned i=0;i<4;++i)b[at+i]=uint8_t(v>>(i*8));
 }

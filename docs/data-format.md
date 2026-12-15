@@ -46,7 +46,7 @@ Captured as 10-bit limited-range video (P010), byte `b` arrives near luma code `
 |---|---|
 | top row, x = 0..95 | header, one bit per pixel |
 | top row, x = 96..351 | calibration ramp, the byte values 0 to 255 in order |
-| everything after pixel 351, row by row | the packet. Packet byte `i` is at pixel `352 + i`. Room is 1920 x 1080 - 352 = 2,073,248 bytes. Bytes past the end of the packet are zero. |
+| everything after pixel 351, row by row | the packet. Packet byte `i` is at pixel `352 + i`. Room is 1920 x 1080 - 352 - 4,096 = 2,069,152 bytes; the last 4,096 bytes of the picture are the camera (see [The camera](#the-camera)). Bytes past the end of the packet are zero. |
 
 ### Header, version 5
 
@@ -214,7 +214,7 @@ This is how the HUD goes back over the scene. For a HUD pixel with color `c` (0 
 
 ### What gives way when it doesn't fit
 
-The room is 2,073,248 bytes per game frame, and it's filled in this order.
+The room is 2,069,152 bytes per game frame, and it's filled in this order.
 
 1. The coarse records of all 8,160 tiles. Always sent.
 2. All HUD records.
@@ -229,6 +229,31 @@ If the coarse records alone were over the room, no packet is sent for that game 
 Sizes, from eight game frames of two older captures repacked with the reference: the coarse records take 0.44 to 0.71 MB, and a whole packet without HUD takes 0.72 to 1.50 MB, which is 35 to 72 % of the room.
 
 With a HUD on top, fast scenes lose a good part of their fine records. I only have test figures for that, from the same older captures with a made-up HUD (a mini-map, two subtitle lines, money, ammo, stars and a help box, 0.40 MB in 644 tiles). A camera turn at 57 pixels per frame lost up to 40 % of its fine records and driving lost 52 to 61 %. Those are upper figures, because the reference makes larger fine records than the console's own encoder does.
+
+## The camera
+
+The last 4,096 bytes of the data picture are not the packet's. They are the game's camera. In wire bytes, counted from the first byte behind the 352-pixel header part of the top row, they are at 2,069,152 to 2,073,247:
+
+| Bytes | Content |
+|---|---|
+| 0..3 | `CAM1` (0x43 0x41 0x4D 0x31) |
+| 4..323 | the camera, 320 bytes |
+| 324..643 | the same 320 bytes a second time |
+| 644..4,095 | zeros |
+
+A reader that doesn't know about the camera is not affected: a packet's own length says where the packet ends. An older sender sends zeros here, so no `CAM1` means no camera. The camera has no checksum, so take it only when both copies are equal.
+
+The 320 bytes are little-endian 32-bit floats, in 4 x 4 matrices of row vectors. A point is a row, `p_camera = p_world x view`, and the translation is in the fourth row.
+
+| Offset | Content |
+|---|---|
+| +0x00 | world (identity) |
+| +0x40 | view, world to camera |
+| +0x80 | projection. The camera looks along minus z, clip w is minus camera z, and the near plane is 0.05. Terms [2][0] and [2][1] carry the renderer's sub-pixel shake, under half a pixel of the 2560 x 1440 picture. A reader that places HUD items should set them to zero. |
+| +0xC0 | camera to world, the inverse of view. Its fourth row is the camera's position, and world z is up. |
+| +0x100 | 64 more bytes (identity in every frame I have seen) |
+
+The game refreshes its copy once per game frame, about 1 ms before the sender reads it. The camera a data picture carries may belong to that picture or to a neighbouring one, by a fixed number of frames. The receiver works that number out.
 
 ## The console's check
 

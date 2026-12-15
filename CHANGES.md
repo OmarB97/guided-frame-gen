@@ -1,5 +1,15 @@
 # Changes
 
+## Unreleased
+
+The sender sends the game's camera with every data picture, so a PC reader can place world markers on generated frames.
+
+- The camera is 320 bytes (four 4 x 4 matrices and 64 bytes more) that the sender copies from the game's own data into the data picture's table page. About 30 bytes of code do it, and the wire pass sends them, twice, behind a `CAM1` mark in the last 4,096 bytes of the data picture.
+- The packet's room is 4,096 bytes smaller: 2,069,152 bytes instead of 2,073,248. Nothing else in the packet changes. A reader that doesn't know the camera is not affected.
+- The layout is in `docs/data-format.md`, section "The camera".
+
+I tested this with the emulator and host tests on my Mac. It hasn't run on a console yet.
+
 ## v2.0.4
 
 One fix in the helper. Nothing changes in how the game looks or plays.
