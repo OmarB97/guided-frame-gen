@@ -16,13 +16,14 @@ If you just want to play, you don't need anything in this folder. [docs/setup.md
 
 ## What the patch changes
 
-The [2.1 test profiles](../docs/setup-2.1.md) add capture selection for the original PS5 and PS5 Pro, 30 fps delivery to 60 or 120 Hz screens and SDR output. Keep the profiles and the app from the same build.
+The [2.1 profiles](../docs/setup-2.1.md) add capture selection for the original PS5 and PS5 Pro, 30 fps delivery to 60 or 120 Hz screens and SDR output. Keep the profiles and the app from the same build.
 
 - Readers for the data frames, both the v2.0 layout and the older ones from v1.0.2.
 - The step that builds the 4K frame from the two frames the console sends per game frame.
 - 4K color (`piecesform=2`): one color for every 2x2 block of the 4K frame, built from the two frames of a game frame and the frame before.
 - The frame in play put together without the upscaler (`piecesplain=1`). The pause menu, the map and cuts still go through it.
 - The HUD as its own layer, drawn last on every output frame, with a blend for the generated frames.
+- The game's camera, read from the last 4,096 bytes of the data picture when the console sends it, and with `hudmarkers=1` a correction of where isolated HUD icons (world markers) sit on generated frames. An icon the camera can't place is moved in a straight line between the two game frames it was seen in. It's on in the `120hz` profile (`hudmarkers=1`) and off in the others.
 - A setting for the anti-flicker step so fast camera pans don't get brighter (`flickerreach`).
 - The heartbeat that tells the console a PC is listening.
 - A recorder for hunting glitches. It's off unless you set `catch` in `extguide.ini`.
@@ -54,9 +55,9 @@ They need Python 3 and a C++20 compiler.
 python pc/tests/run_receiver_tests.py <patched veyra folder>
 ```
 
-That builds and runs 19 programs and 6 traces, or 24 programs with `--p010` if your Python has NumPy. More in [tests/README.md](tests/README.md).
+That builds and runs 20 programs and 6 traces, or 25 programs with `--p010` if your Python has NumPy. More in [tests/README.md](tests/README.md).
 
-The patched Veyra folder has its own tests for the v2.0 parts in `tools/extguide/mac/`: `run_egs5.sh`, `run_hud.sh`, `run_hud_settings.sh`, `run_hud_stage.sh`, `run_color.sh`, `run_write_hold.sh`, `run_present_gap.sh` and `run_catch.sh`. They need a POSIX shell and clang++ or g++.
+The patched Veyra folder has its own tests for the v2.0 and later parts in `tools/extguide/mac/`: `run_egs5.sh`, `run_hud.sh`, `run_hud_settings.sh`, `run_hud_stage.sh`, `run_color.sh`, `run_write_hold.sh`, `run_present_gap.sh`, `run_world_markers.sh` and `run_catch.sh`. They need a POSIX shell and clang++ or g++.
 
 ## Settings
 

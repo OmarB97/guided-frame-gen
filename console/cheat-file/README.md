@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- SPDX-FileCopyrightText: Copyright 2026 OmarB97 -->
-# Console files for testing
+# Console files
 
 Build in a fresh copy with the [sender toolchain](../stub40/README.md). Run the following from this directory.
 

@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: Copyright 2026 OmarB97 -->
 # Capture profiles
 
-The [2.1 test builds](../../docs/setup-2.1.md) add three 30 fps options. Build them with `python3 build.py --group=3` for 1080p60, `--group=4` for 1440p60 or `--group=2` for 1080p120. Each writes to its own `out-pieces-N` folder. The 60 Hz modes send one data picture, then one scene picture. At 120 Hz the second scene picture repeats once, keeping four refreshes per game frame. The default build still checks the published 40 fps hashes.
+The [2.1 modes](../../docs/setup-2.1.md) add three 30 fps options. Build them with `python3 build.py --group=3` for 1080p60, `--group=4` for 1440p60 or `--group=2` for 1080p120. Each writes to its own `out-pieces-N` folder. The 60 Hz modes send one data picture, then one scene picture. At 120 Hz the second scene picture repeats once, keeping four refreshes per game frame. The default build still checks the published 40 fps hashes.
 
 ## 40 fps sender
 

@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: Copyright 2026 OmarB97 -->
 # Settings files
 
-For [2.1 testing](../../docs/setup-2.1.md), copy the folders `1080p60-30`, `1440p60-30`, `1080p120-30` and `120hz` into `profiles` beside the app. The capture dialog copies one profile to `extguide.ini`. Keep `extguide-heartbeat.cfg` beside the app too.
+For the [2.1 modes](../../docs/setup-2.1.md), copy the folders `1080p60-30`, `1440p60-30`, `1080p120-30` and `120hz` into `profiles` beside the app. The capture dialog copies one profile to `extguide.ini`. Keep `extguide-heartbeat.cfg` beside the app too.
 
 The files read next to `veyra_qml_ui.exe` are as follows.
 
@@ -42,9 +42,12 @@ is skipped):
 | `piecesscroll` | 0 | 1 | 1: text that scrolls by itself while the game reports no motion there (the chat on the in-game phone) is shown from the current picture alone. Off while the camera moves fast. |
 | `hud` | 0 | 2 | The HUD as its own layer. Needs `pieces=4` and a console build that sends HUD records. 0: off. 1: the layer is kept, the pictures still come with the HUD in (nothing on screen changes). 2: the console sends pick pictures without the HUD and the layer is laid over every output frame, last. |
 | `hudchecklimit` | 6000 | 6000 | The console checks its own pictures without the HUD. A game frame with more pixels off than this limit sends the PC back to pictures with the HUD in. 0 to 8294400. |
-| `hudcheckhold` | 240 | 240 | How many checked frames in a row must be at or under the limit before the PC returns to pictures without the HUD (240 = six seconds at 40 fps or eight at 30 fps). 1 to 4000. |
+| `hudcheckhold` | 240 | 80 | How many checked frames in a row must be at or under the limit before the PC returns to pictures without the HUD (240 = six seconds at 40 fps or eight at 30 fps; 80 = two seconds at 40 fps). 1 to 4000. The three 30 fps profiles keep 240. |
 | `hudinterfacefg` | 1 | 1 | 1: pictures the console marks "all interface" (the map, the pause menu) go into frame generation like any picture with the HUD in. 0: they are shown as they are on every output frame. |
 | `hudblend` | 1 | 1 | 1: a generated frame gets a blend of the HUD layer of the game picture before and of this one, so a turning mini-map moves as often as the scene. 0: every frame of a game picture gets that picture's layer. |
+| `hudmarkers` | 0 | 1 | 1: isolated HUD icons are checked against the game's own camera when the console sends it, and a generated frame gets the icon where that camera says it is. Needs `hud=2`. 0: off. |
+| `hudworld` | 1 | (default) | With `hudmarkers=1`: 1: a marker's place comes from the game's own camera when the console sends it. 0: never from the camera; only a sighting checked against the picture before moves an icon. |
+| `hudmarkerwatch` | 0 | (default) | With `hudmarkers=1`: 1: measure and count only, move nothing. The log line `extguide-markers` shows the counts. |
 | `flickerreach` | 0 | 6 | The fast-pan rule of Veyra's frame generation anti-flicker. 0: Veyra's own rule. 1 to 8: a generated tile is not lifted above the darkest real tile within that many 16-pixel tiles each way. |
 | `presentsafe` | 3 | 11 | How a finished frame is handed to the screen with HDR10 output and frame generation on an NVIDIA card; a sum. 1: the frame is put together in a buffer of the program's own and copied to the screen's buffer once at the end (Veyra's own HDR frame generation compatibility option, switched on from here). 2: four screen buffers instead of three. 4: every new frame replaces one still waiting, as Veyra 2.2.4 did. 8: no frame is sent to the GPU for a screen buffer that is still on screen or waiting for its refresh; the write waits a bounded time (a file `present-hold-off.txt` next to the program switches this part off while it runs). 0: Veyra 2.2.5 as it is. |
 | `presentgap` | 0 | (default) | 0: off. 1000 to 3000: the program never presents sooner than this many thousandths of one display refresh after its present before (1030 is 3 % more than one refresh). |

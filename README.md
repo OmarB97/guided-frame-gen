@@ -62,11 +62,13 @@ The exact commands and settings are in [docs/setup.md](docs/setup.md).
 
 The rest is in [docs/known-limits.md](docs/known-limits.md).
 
-## Coming in v2.1
+## New in v2.1
 
-The [2.1 test setup](docs/setup-2.1.md) covers the original PS5, 60 Hz capture and displays, and SDR output. Hardware checks are still pending.
+- World markers, the icons that hover over a place in the world, stay in one piece on generated frames while the camera turns. The console sends the game's camera along, and the PC draws each icon where it belongs on every output frame. In one hour of play with the final build on the Pro setup, the icon was moved to its place in 313 of the 403 pictures that had one (78 %). An icon that isn't placed can still double or flicker as before.
+- The helper writes nothing to a game version the cheat file isn't made for.
+- New modes for the base PS5, a 30 fps game, 60 Hz screens and SDR screens. These are built and tested on a Mac only. They have not run on a console or a screen yet. The [2.1 setup page](docs/setup-2.1.md) has the table and the steps.
 
-A 30 fps base mode (30 is what the game itself runs at, not the output frame rate) for the Pro and the base PS5, 60 Hz capture cards and screens, and SDR. v2.0 is HDR only. If you want a 30 fps base or you're on 60 Hz right now, v1.0.2 still does 30 to 60 on a Pro.
+The setup that has run on hardware is still the one on this page: a PS5 Pro at 40 fps into a 4K 120 Hz HDR screen.
 
 ## About
 

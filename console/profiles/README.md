@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: Copyright 2026 OmarB97 -->
 # Profiles
 
-For [2.1 testing](../../docs/setup-2.1.md), the original PS5 and Pro at 30 fps use one build per capture format. All three use the same 1920 × 1080 data window and a 960 × 540 motion grid. The 1440p format carries additional picture samples in the margins. The Pro at 40 fps keeps its existing file.
+For the [2.1 modes](../../docs/setup-2.1.md), the original PS5 and Pro at 30 fps use one build per capture format. All three use the same 1920 × 1080 data window and a 960 × 540 motion grid. The 1440p format carries additional picture samples in the margins. The Pro at 40 fps keeps its existing file.
 
 ## Earlier profiles
 

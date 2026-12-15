@@ -12,7 +12,7 @@ This is the long version of the steps on the front page. You do the install part
 - A 4K 120 Hz TV or monitor plugged into the PC. The console's HDMI cable goes to the capture card and nowhere else.
 - A network connection between the PC and the console. The PC has to reach the helper on port 9180.
 
-The base PS5, 60 Hz TVs and capture cards, a 30 fps base mode for the Pro and SDR are planned for v2.1. If you're on 60 Hz right now, v1.0.2 still does 30 to 60 on a Pro.
+The base PS5, 60 Hz TVs and capture cards, a 30 fps base mode for the Pro and SDR screens are in v2.1 and have not run on hardware yet: see [setup-2.1.md](setup-2.1.md). If you're on 60 Hz right now, v1.0.2 still does 30 to 60 on a Pro.
 
 ## 1. Console settings
 
@@ -26,7 +26,7 @@ Under Settings > System > HDMI, turn Enable HDCP off. The capture card gets no i
 
 Leave Resolution at 1080p while the data is on. The PC can't read the data at any other size.
 
-It runs in HDR all the way to the TV. There's no SDR mode in v2.0. SDR is coming in v2.1.
+It runs in HDR from the console to the PC. For an SDR screen see [setup-2.1.md](setup-2.1.md).
 
 ## 2. The helper
 
@@ -93,7 +93,7 @@ If you'd rather build the cheat file from source, the steps are in [`console/stu
 ## 5a. The PC, ready-built
 
 1. Download Veyra 2.2.5 (the NVIDIA build) from [its own release page](https://github.com/Likely7/Veyra-NRVideo/releases) and unpack it.
-2. Download `guided-frame-gen-2.0.3-veyra-2.2.5-addon-unofficial.zip` from this project's release page and copy its contents over the Veyra folder. Say yes to replacing files. The two settings files, `extguide.ini` and `extguide-heartbeat.cfg`, come with it and end up next to `veyra_qml_ui.exe`. Don't leave out `extguide.ini`. The 4K frame, 4K color and the separate HUD are switched on in there. If you're updating from an older add-on, take the new `extguide.ini` too.
+2. Download `guided-frame-gen-2.1-veyra-2.2.5-addon-unofficial.zip` from this project's release page and copy its contents over the Veyra folder. Say yes to replacing files. The two settings files, `extguide.ini` and `extguide-heartbeat.cfg`, come with it and end up next to `veyra_qml_ui.exe`. Don't leave out `extguide.ini`. The 4K frame, 4K color and the separate HUD are switched on in there. If you're updating from an older add-on, take the new `extguide.ini` too.
 3. Open `extguide-heartbeat.cfg` and put your console's address in place of `CONSOLE-ADDRESS`. Without this file the PC never tells the console it's listening, and the console never sends data.
 
 Veyra looks for a new version every time it starts, and there's no setting to stop that. If it tells you one is available, don't install it. An update puts stock Veyra back.

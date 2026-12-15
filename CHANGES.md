@@ -1,27 +1,59 @@
 # Changes
 
-## Unreleased
+## v2.1
 
-The sender sends the game's camera with every data picture, so a PC reader can place world markers on generated frames.
+v2.1 has three parts: world markers stay in place on generated frames, the console helper no longer writes to a game version the cheat file isn't made for, and there are new modes for the base PS5, a 30 fps game, 60 Hz screens and SDR screens.
 
-- The camera is 320 bytes (four 4 x 4 matrices and 64 bytes more) that the sender copies from the game's own data into the data picture's table page. About 30 bytes of code do it, and the wire pass sends them, twice, behind a `CAM1` mark in the last 4,096 bytes of the data picture.
-- The packet's room is 4,096 bytes smaller: 2,069,152 bytes instead of 2,073,248. Nothing else in the packet changes. A reader that doesn't know the camera is not affected.
-- The layout is in `docs/data-format.md`, section "The camera".
+Only one setup has run on hardware: a PS5 Pro with the game at 40 fps (01.002.002), captured at 1080p 120 Hz HDR, shown on a 4K 120 Hz HDR screen at 3X. Everything else in the list below was built and passes its tests on a Mac, and has not run on a console or a real screen yet. Each part says which it is.
 
-I tested this with the emulator and host tests on my Mac. It hasn't run on a console yet.
+### World markers (ran on the Pro setup)
 
-## v2.0.4
+- A world marker is an icon that hovers over a place in the game world, with a distance under it. On generated frames it used to double or flicker while the camera turned, because the HUD layer of two game frames was blended and the icon sits at a different spot in each.
+- The console now sends the game's camera with every data picture. The PC finds the icon in the HUD layer, works out the place in the world it belongs to from a few game frames, and draws the icon once, at the right spot, on every output frame.
+- An icon that follows no still point in the world, alone on screen and unchanged, is slid in a straight line between its places in two game frames.
+- Measured in one hour of play with the final build on the Pro setup, without a fault: icons were on screen for about 23 seconds, in 403 pictures. In 313 of them (78 %) the icon was moved to its place, in 19 of those by the straight-line rule. The build before it moved the icon in 3,759 of 4,626 such pictures (81 %) in an earlier hour. With so few icons on screen in the final hour, the gain of the straight-line rule is not measured yet.
+- An icon that isn't placed can still double or flicker as before. As far as it is known, that is the first few game frames after an icon appears, and an icon that follows no still point in the world while a second icon is on screen.
+- It needs about an eighth of a second after an icon appears, and it starts again after the map or the pause menu.
+- It is switched on in the `120hz` profile only (`hudmarkers=1`). Set `hudmarkers=0` in `extguide.ini` to switch it off; the program reads the file again within a second. `hudworld=0` keeps the icon finder but ignores the camera.
+- The fixed parts of the HUD (mini-map, text, weapon wheel) are handled as before.
 
-One fix in the helper. Nothing changes in how the game looks or plays.
+### The helper (shown on a Mac, not run on a console yet)
 
 - On a game version the cheat file isn't made for, the helper could still change one byte in the game's memory. It checked the game version before it switched anything on, but not before it switched the motion data off. It only happened if the byte in that spot already held the value the switch uses for on.
-- Now it checks there too. On a version the cheat file isn't made for, or when the console can't tell it the version, the helper writes nothing to the game. That goes for the helper switching the data off and for you flipping a cheat off by hand in PS5Upload. Your switch is saved, and the game is left alone.
-- If your cheat file matches your game version, nothing is different for you.
-- The helper is a new file. It's still PS5Upload v12.6.46, with ten patches now. The tenth is this fix.
+- Now it checks there too. On a version the cheat file isn't made for, or when the console can't tell it the version, the helper writes nothing to the game. That goes for the helper switching the data off and for a cheat flipped off by hand in PS5Upload: the switch is saved, and the game is left alone.
+- With a cheat file that matches the game version, nothing is different.
+- The helper is a new file. It's still PS5Upload v12.6.46, with ten patches now. The tenth is this fix. This fix was prepared as v2.0.4, which was never released by itself.
 
-To update from v2.0.3, load the new `ps5upload.elf` in place of the old one. The cheat files and the PC add-on are the same files as in v2.0.3.
+### New modes (built and tested on a Mac, not run on a console or a screen yet)
 
-I showed the fault and the fix on my Mac, with the helper's own code and a made-up game. The new helper hasn't run on a console yet.
+- A 30 fps game on the base PS5 or the Pro, without the fps unlocker: capture at 1080p 60 Hz, 1440p 60 Hz or 1080p 120 Hz.
+- 60 Hz screens (frame generation at 2X) as well as 120 Hz screens (4X for a 30 fps game).
+- SDR screens: the console still sends HDR in 10 bit, and the PC converts the finished picture. 8-bit capture and SDR from the console are not supported.
+- The capture dialog has a Guided Frame Gen page: choose PS5 or PS5 Pro and the capture size, and it copies the matching profile to `extguide.ini` after backing the old one up.
+- If the picture stops, the program holds the last good frame while it asks the helper to stop the data, and a **Restore picture** button brings the console's own picture back once the game is closed.
+- There are eight cheat files now, four for each game version. Use exactly one. `docs/setup-2.1.md` has the table.
+- The world-marker fix is off in the three 30 fps profiles.
+
+### Smaller changes
+
+- The camera is 320 bytes that the sender copies from the game's own data and sends twice behind a `CAM1` mark in the last 4,096 bytes of the data picture. The packet's room is 4,096 bytes smaller: 2,069,152 bytes instead of 2,073,248. The layout is in `docs/data-format.md`, section "The camera".
+- The PC keeps more than one frame pipeline and switches between them. A pipeline that was put aside and comes back now shows the complete, current HUD on its first frame. Before, it kept the HUD it had until the console sent the whole HUD again with the next packet.
+- The `120hz` profile sets `hudcheckhold=80` instead of 240. When the console's own check sends the PC back to pictures with the HUD in, the separate HUD layer now returns after two seconds of clean frames, not six. Measured in one play session on the Pro setup, in two different stretches of play: the HUD layer was off for 5.4 % of the play time with 80, against 25.7 % with 240. The two were not compared by eye on the screen. The built-in default and the three 30 fps profiles stay at 240.
+
+### What v2.1 doesn't have
+
+- No run on a base PS5, at 30 fps, at 60 Hz, at 1440p or on an SDR screen. If one of these is your setup, you're the first to try it: read `docs/setup-2.1.md` first, and keep the console connected to the capture card only.
+- No run of the ten-patch helper on a console. Its change was shown on a Mac, with the helper's own code.
+- No run with ViceTuner. The cheat files keep clear of the spots it writes, going by its source.
+- The 40 fps cheat file for 01.002.001 is the 01.002.002 file with the other version label. Only the 01.002.002 one has run.
+
+### Updating from v2.0.3
+
+You need all three new files. With the game closed, load the new `ps5upload.elf` in place of the old one and copy the new cheat file over the old one. Copy the new add-on over your Veyra 2.2.5 folder, `extguide.ini` included. If you'd rather keep your own `extguide.ini`, add `hudmarkers=1` and set `hudcheckhold=80`.
+
+### Going back to v2.0.3
+
+Keep your v2.0.3 files, or get them again from the [v2.0.3 release page](https://github.com/OmarB97/guided-frame-gen/releases/tag/v2.0.3). Stop the capture and close the game. Then put back all three together: the v2.0.3 cheat file on the console, the v2.0.3 `ps5upload.elf` as the helper, and the v2.0.3 add-on copied over the Veyra folder with its `extguide.ini`. To switch off only the world-marker fix, `hudmarkers=0` is enough and nothing has to be copied.
 
 ## v2.0.3
 
