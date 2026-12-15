@@ -1,5 +1,18 @@
 # Changes
 
+## v2.0.4
+
+One fix in the helper. Nothing changes in how the game looks or plays.
+
+- On a game version the cheat file isn't made for, the helper could still change one byte in the game's memory. It checked the game version before it switched anything on, but not before it switched the motion data off. It only happened if the byte in that spot already held the value the switch uses for on.
+- Now it checks there too. On a version the cheat file isn't made for, or when the console can't tell it the version, the helper writes nothing to the game. That goes for the helper switching the data off and for you flipping a cheat off by hand in PS5Upload. Your switch is saved, and the game is left alone.
+- If your cheat file matches your game version, nothing is different for you.
+- The helper is a new file. It's still PS5Upload v12.6.46, with ten patches now. The tenth is this fix.
+
+To update from v2.0.3, load the new `ps5upload.elf` in place of the old one. The cheat files and the PC add-on are the same files as in v2.0.3.
+
+I showed the fault and the fix on my Mac, with the helper's own code and a made-up game. The new helper hasn't run on a console yet.
+
 ## v2.0.3
 
 - Color is real 4K now too. Until now only the brightness was 4K, and the color had the detail of a 1080p video. Now there's one color for every 2x2 pixels of the 4K frame, the same as a 4K film.

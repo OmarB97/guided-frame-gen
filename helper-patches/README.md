@@ -2,9 +2,9 @@
 <!-- SPDX-FileCopyrightText: Copyright 2026 OmarB97 -->
 # Helper patches
 
-Nine patches for [PS5Upload](https://github.com/phantomptr/ps5upload), on tag `v12.6.46` (commit `bc3ee2f0`). GPL-3.0-or-later, as PS5Upload.
+Ten patches for [PS5Upload](https://github.com/phantomptr/ps5upload), on tag `v12.6.46` (commit `bc3ee2f0`). GPL-3.0-or-later, as PS5Upload.
 
-You don't need these to play. The release page has `ps5upload.elf`, which is PS5Upload v12.6.46 built with these nine patches. They're here so you can see what's different and build it yourself.
+You don't need these to play. The release page has `ps5upload.elf`, which is PS5Upload v12.6.46 built with these ten patches. They're here so you can see what's different and build it yourself.
 
 | Patch | What it adds to a cheat file |
 |---|---|
@@ -17,6 +17,7 @@ You don't need these to play. The release page has `ps5upload.elf`, which is PS5
 | 0007 | Self-tests for a value cheat with a maximum, and for reading the field out of a heartbeat request. No change to the helper's code. |
 | 0008 | A value cheat writes nothing, 0 included, unless the game's code is loaded and the file's version lock passes. |
 | 0009 | The same when a value cheat is switched off by hand. A value cheat in a file without `"_version_lock"` never goes on. |
+| 0010 | In a file with `"_version_lock"`, switching a cheat off also writes nothing on another game version, or one the console can't read. That covers the watchdog or a heartbeat switching a hold cheat off, and any cheat switched off by hand: there the switch is saved and the game's bytes are left alone. |
 
 ```
 git clone https://github.com/phantomptr/ps5upload && cd ps5upload

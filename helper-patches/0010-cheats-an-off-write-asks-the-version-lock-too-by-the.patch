@@ -1,0 +1,148 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: OmarB97 <21279036+OmarB97@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 00:00:00 +0000
+Subject: [PATCH 10/10] cheats: an off write asks the version lock too, by the
+ helper itself or by hand
+
+A cheat is switched off by writing its off bytes wherever its place holds its on bytes. Two of those writes
+did not ask the file's "_version_lock": the helper's own off of a hold cheat (the watchdog, and every
+heartbeat's pass), and a switch off by hand. In a game of another version, or one whose version cannot be
+read, a byte at the cheat's place that happened to equal its on value was overwritten. On is refused in such
+a game, so no helper put that byte there.
+
+Both now have the rule a "value" cheat already has. The helper's own off of a hold cheat writes nothing
+unless the game's code is loaded and the lock passes. An off by hand in a game the lock refuses writes
+nothing and only saves the switch, as PS5Upload v13 does for a switch by hand. On the file's own game
+version, and in a file without "_version_lock", nothing changes.
+Self-test: both off decisions refuse on a failed lock; the helper's own off, and a value cheat's off by hand,
+also before the game's code is loaded.
+---
+ payload/include/cheats_daily.h        | 18 +++++++++++++++++
+ payload/src/cheats.c                  | 29 ++++++++++++++++++---------
+ payload/tests/cheats_daily_selftest.c | 10 +++++++++
+ 3 files changed, 47 insertions(+), 10 deletions(-)
+
+diff --git a/payload/include/cheats_daily.h b/payload/include/cheats_daily.h
+index a6835c3..0f1f7df 100644
+--- a/payload/include/cheats_daily.h
++++ b/payload/include/cheats_daily.h
+@@ -176,6 +176,15 @@ static inline int cd_hold_want(int engine, int allowed, int fresh) {
+     return engine && allowed && fresh;
+ }
+ 
++/* The helper switches a hold cheat off by itself (the watchdog, a heartbeat's pass) by writing its
++ * off bytes, so that too happens only when the game's code is loaded and the file's
++ * "_version_lock" passes. In a game of another or an unknown version the bytes at its place are
++ * whatever that build keeps there, even when they equal the cheat's own on bytes: no helper put
++ * them. A switch off by hand has the same rule (cd_hand_off_may_write). */
++static inline int cd_hold_off_may_write(int code_loaded, int lock_ok) {
++    return code_loaded && lock_ok;
++}
++
+ /* A latch cheat goes on at a beat (alive), once per game session, with the engine on, its own
+  * switch on and its file's hold cheat allowed. */
+ static inline int cd_latch_want(int engine, int allowed, int hold_allowed, int alive, int latched) {
+@@ -253,6 +262,15 @@ static inline int cd_value_may_write(int code_loaded, int lock_ok) {
+     return code_loaded && lock_ok;
+ }
+ 
++/* A switch off by hand is an off write too, so it asks the file's "_version_lock" as the helper's own off of
++ * a hold cheat does (cd_hold_off_may_write). With the lock refused nothing is written and only the switch is
++ * saved: on is refused in that game, so no helper put the bytes at the cheat's place, whatever they hold. A
++ * value cheat writes only where a value cheat may write at all; for any other cheat the write itself says
++ * when the game's code is not loaded yet, as before. */
++static inline int cd_hand_off_may_write(int is_value, int code_loaded, int lock_ok) {
++    return is_value ? cd_value_may_write(code_loaded, lock_ok) : lock_ok;
++}
++
+ /* When the beat is lost the watchdog puts 0 back only into a byte that holds one of the cheat's own numbers
+  * (1..max): 0 needs nothing, anything else (or a byte that cannot be read, -1) is not ours. */
+ static inline int cd_value_tick_clears(int cur, int max) {
+diff --git a/payload/src/cheats.c b/payload/src/cheats.c
+index bd5ec9c..2b4eca6 100644
+--- a/payload/src/cheats.c
++++ b/payload/src/cheats.c
+@@ -1804,7 +1804,9 @@ static void game_versions_of(pid_t pid, const char *title, game_ver_t *v) {
+ 
+ /* "_version_lock": 0 when `mod` may go on in this game; -1 with `err` set when its file is for
+  * another installed version; -2 when the installed version could not be read (yet). Turning a
+- * cheat off is never refused. Under g_apply_lock (game_versions_of). */
++ * cheat off is never refused, but where this refuses an off writes nothing: the helper's own off of
++ * a hold cheat (beat_off_locked) and an off by hand, which then only saves the switch
++ * (cheats_toggle). Under g_apply_lock (game_versions_of). */
+ static int lock_refuses(pid_t pid, const char *title, const cheat_mod_t *mod, char *err,
+                         size_t err_cap) {
+     if (!mod->lock_ver[0]) return 0;
+@@ -3597,11 +3599,16 @@ static intptr_t beat_base(pid_t pid, intptr_t base, const cheat_mod_t *m) {
+     return m->module_name[0] ? resolve_module_base(pid, m->module_name) : base;
+ }
+ 
+-/* Turn `m` off if any of it is on; logs why. 0 when it is off now. */
++/* Turn `m` off if any of it is on; logs why. 0 when it is off now, and when nothing may be written:
++ * in a game its file's "_version_lock" refuses, the bytes at its place are not ours, whatever they
++ * hold (cd_hold_off_may_write). The watchdog and every heartbeat's pass switch off through here; a
++ * switch by hand asks the lock itself (cheats_toggle). */
+ static int beat_off_locked(pid_t pid, intptr_t base, cheat_mod_t *m, const char *why) {
+     intptr_t mb = beat_base(pid, base, m);
+     if (mb <= 0 || !mod_any_on_locked(pid, mb, m)) return 0;
+     char err[192] = "";
++    if (!cd_hold_off_may_write(mb > 0, lock_refuses(pid, g_beat.title, m, err, sizeof err) == 0)) return 0;
++    err[0] = '\0';
+     int rc = apply_mod_locked(pid, mb, m, 0, NULL, 0, NULL, err, sizeof err);
+     fprintf(stderr, "[cheats] %s %s: %s off%s%s\n", g_beat.title, m->name, why, rc == 0 ? "" : " FAILED: ",
+             rc == 0 ? "" : err);
+@@ -4325,16 +4332,18 @@ int cheats_toggle(const char *title_id, int mod_index, int turn_on,
+     if (rc == 0 && !beat_on && (turn_on || strcmp(mod->type, "button") == 0) && /* a button always writes on */
+         lock_refuses(pid, title_id, mod, err, err_cap) != 0)
+         rc = -1;
+-    /* A value cheat switched off by hand puts 0 back only where a value cheat may write at all: the game's
+-     * code loaded and the version lock passed (cd_value_may_write). On another or an unknown game version
+-     * nothing is written; the switch is still saved as off below. */
+-    int value_off_skipped = 0;
+-    if (rc == 0 && !beat_on && mod->val_max > 0 && !turn_on) {
++    /* An off by hand asks the version lock too (cd_hand_off_may_write): on another or an unknown game version
++     * nothing is written, whatever the bytes at the cheat's place hold; the switch is still saved as off
++     * below. A value cheat puts 0 back only where a value cheat may write at all: the game's code loaded as
++     * well (cd_value_may_write). */
++    int off_skipped = 0;
++    if (rc == 0 && !turn_on) {
+         char lock_err[192] = "";
+-        if (!cd_value_may_write(mod_base > 0, lock_refuses(pid, title_id, mod, lock_err, sizeof lock_err) == 0))
+-            value_off_skipped = 1;
++        if (!cd_hand_off_may_write(mod->val_max > 0, mod_base > 0,
++                                   lock_refuses(pid, title_id, mod, lock_err, sizeof lock_err) == 0))
++            off_skipped = 1;
+     }
+-    if (rc == 0 && !beat_on && !value_off_skipped)
++    if (rc == 0 && !beat_on && !off_skipped)
+         rc = apply_mod_locked(pid, mod_base, mod, turn_on, keep, n_keep, NULL, err, err_cap);
+     int save_failed = 0;
+     if (rc == 0 && strcmp(mod->type, "button") != 0) {
+diff --git a/payload/tests/cheats_daily_selftest.c b/payload/tests/cheats_daily_selftest.c
+index 51fc79d..5a5dac5 100644
+--- a/payload/tests/cheats_daily_selftest.c
++++ b/payload/tests/cheats_daily_selftest.c
+@@ -89,6 +89,10 @@ static void test_heartbeat(void) {
+     /* hold needs all of engine, permission, fresh beat */
+     CHECK(cd_hold_want(1, 1, 1));
+     CHECK(!cd_hold_want(0, 1, 1) && !cd_hold_want(1, 0, 1) && !cd_hold_want(1, 1, 0));
++    /* the helper's own off of a hold cheat writes too: never in a game the file's version lock
++     * refuses, never before the game's code is loaded */
++    CHECK(cd_hold_off_may_write(1, 1));
++    CHECK(!cd_hold_off_may_write(1, 0) && !cd_hold_off_may_write(0, 1) && !cd_hold_off_may_write(0, 0));
+     /* latch: once per session, only at a beat, only while the hold cheat is allowed */
+     CHECK(cd_latch_want(1, 1, 1, 1, 0));
+     CHECK(!cd_latch_want(1, 1, 1, 1, 1));  /* already latched this session */
+@@ -161,6 +165,12 @@ static void test_value(void) {
+     CHECK(cd_value_may_write(1, 1));
+     CHECK(!cd_value_may_write(1, 0));  /* another or an unknown game version: the lock must not be ignored */
+     CHECK(!cd_value_may_write(0, 1) && !cd_value_may_write(0, 0));
++    /* an off by hand writes only with the lock passed; a value cheat only where it may write at all;
++     * any other cheat's write says itself when the game's code is not loaded yet */
++    CHECK(cd_hand_off_may_write(0, 1, 1) && cd_hand_off_may_write(0, 0, 1));
++    CHECK(!cd_hand_off_may_write(0, 1, 0) && !cd_hand_off_may_write(0, 0, 0));
++    CHECK(cd_hand_off_may_write(1, 1, 1));
++    CHECK(!cd_hand_off_may_write(1, 1, 0) && !cd_hand_off_may_write(1, 0, 1) && !cd_hand_off_may_write(1, 0, 0));
+     /* a lost beat puts 0 back only into a byte holding one of the cheat's own numbers */
+     CHECK(!cd_value_tick_clears(0, 6) && cd_value_tick_clears(1, 6) && cd_value_tick_clears(6, 6));
+     CHECK(!cd_value_tick_clears(7, 6) && !cd_value_tick_clears(0xCC, 6) && !cd_value_tick_clears(-1, 6));

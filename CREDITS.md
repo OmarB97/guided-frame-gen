@@ -6,7 +6,7 @@
 
 | Project | Author | Used for | Licence | In this repo |
 |---|---|---|---|---|
-| [PS5Upload](https://github.com/phantomptr/ps5upload) | phantomptr | The helper on the console and its cheat engine, which installs and switches the stub. | GPL-3.0-or-later | Nine patches on tag v12.6.46 in `helper-patches/`. No other PS5Upload code. |
+| [PS5Upload](https://github.com/phantomptr/ps5upload) | phantomptr | The helper on the console and its cheat engine, which installs and switches the stub. | GPL-3.0-or-later | Ten patches on tag v12.6.46 in `helper-patches/`. No other PS5Upload code. |
 | [Veyra](https://github.com/Likely7/Veyra-NRVideo) | Likely7 | Capture, DLSS frame generation and display on the PC. | GPL-3.0 (Veyra states no "or later") | One patch on release v2.2.5 (commit 4be50a12): `pc/veyra-patches/`. |
 | [VI-Patch](https://github.com/ZiZc3/VI-Patch) | ZiZc3 | GTA VI patches we run alongside this one (no vignette, skip intro logos, weather fix, no depth of field). | No licence file found | Nothing. Get them from the author. |
 | [GTA VI PS5 patches](https://github.com/Eizovoid/gta-vi-ps5-patches) | Eizovoid | The "Close Game error fix" we run alongside this one. | No licence file found | Nothing. Get it from the author. |

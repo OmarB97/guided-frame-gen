@@ -23,11 +23,11 @@ One real game frame, recorded off my capture card. The bottom row is put togethe
 
 ## Works with
 
-| | I ran v2.0.3 with | Their newest | On paper, Dec 9 |
+| | I ran v2.0.3 with | Their newest | On paper, Dec 10 |
 |---|---|---|---|
 | Veyra | 2.2.5 | v2.2.5, Dec 7 | That's the one I run. My patch is made for it. |
 | fps unlocker (ViceTuner since its v2.0) | v1.21 | v2.2.0, Dec 9 | With its own frame generation and LFC off, it doesn't write where my cheat file writes. For v2.2.0 you need the cheat file from v2.0.3. With either one on, it can pick the same spot. Not run. |
-| PS5Upload (the helper is built from it) | v12.6.46 | v13.1.20, Dec 8 | The nine helper patches apply and their two self-tests pass on my Mac. Not run on a console. |
+| PS5Upload (the helper is built from it) | v12.6.46 | v13.1.23, Dec 10 | The ten helper patches don't apply to it. Stay on v12.6.46 for the helper. |
 
 "I ran" is what I played v2.0.3 on. "On paper" is a script reading the other project's source on my Mac, once a day. Nothing in that column was run on a console, so it can tell you what's going to break, not what works.
 
@@ -44,7 +44,7 @@ Everything that changed is in [CHANGES.md](CHANGES.md).
 
 ## Setup
 
-1. Grab the helper, `ps5upload.elf`, from the release page and load it in place of the stock PS5Upload one. It's PS5Upload v12.6.46 with nine small patches to its cheat engine, already built. A newer PS5Upload app will say the helper is out of date. Don't press "Update helper", that puts the stock one back. The patches are in [`helper-patches`](helper-patches) if you'd rather build it yourself.
+1. Grab the helper, `ps5upload.elf`, from the release page and load it in place of the stock PS5Upload one. It's PS5Upload v12.6.46 with ten small patches to its cheat engine, already built. A newer PS5Upload app will say the helper is out of date. Don't press "Update helper", that puts the stock one back. The patches are in [`helper-patches`](helper-patches) if you'd rather build it yourself.
 2. Put the fps unlocker on the console, set to 40 fps and 120 Hz.
 3. Grab the cheat file for your game version from the release page and copy it to the console. Turn on "Motion data for Veyra" once, it ships turned off.
 4. Download Veyra 2.2.5 and copy the add-on over it. The settings files come with the add-on, and you put your console's address in `extguide-heartbeat.cfg`. If Veyra tells you there's an update, don't install it.

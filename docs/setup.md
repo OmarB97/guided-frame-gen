@@ -32,14 +32,14 @@ It runs in HDR all the way to the TV. There's no SDR mode in v2.0. SDR is coming
 
 The helper is the part of PS5Upload that runs on the console. This project needs its own build of it.
 
-1. Download `ps5upload.elf` from the release page. It's PS5Upload v12.6.46 with nine small patches to its cheat engine, already built.
+1. Download `ps5upload.elf` from the release page. It's PS5Upload v12.6.46 with ten small patches to its cheat engine, already built.
 2. Load it in place of the stock helper, the same way you load the stock one.
 3. If the PS5Upload app shows a notice that the helper is out of date, don't press "Update helper". That button swaps this helper for the app's stock one, and this project doesn't work with the stock one. The notice shows up whenever the app is newer than v12.6.46, and the current app is. The app doesn't replace the helper by itself.
 4. In PS5Upload, allow network access to the helper so the PC can reach it on port 9180.
 
 Do this before you copy the cheat file. The stock helper doesn't know the cheat file's safety switches and would turn every part of it on when the game starts, whether a PC is listening or not.
 
-If you'd rather build the helper yourself, check out PS5Upload v12.6.46, apply the nine patches in [`helper-patches`](../helper-patches) in order with `git am`, and build it the way PS5Upload's own documentation says. Your file won't have the same checksum as mine, because the build writes its folder and time into the file. Compare the patches, not the file.
+If you'd rather build the helper yourself, check out PS5Upload v12.6.46, apply the ten patches in [`helper-patches`](../helper-patches) in order with `git am`, and build it the way PS5Upload's own documentation says. Your file won't have the same checksum as mine, because the build writes its folder and time into the file. Compare the patches, not the file.
 
 ## 3. The fps unlocker
 
