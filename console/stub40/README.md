@@ -1,6 +1,10 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- SPDX-FileCopyrightText: Copyright 2026 OmarB97 -->
-# 40 fps sender
+# Capture profiles
+
+The [2.1 test builds](../../docs/setup-2.1.md) add three 30 fps options. Build them with `python3 build.py --group=3` for 1080p60, `--group=4` for 1440p60 or `--group=2` for 1080p120. Each writes to its own `out-pieces-N` folder. The 60 Hz modes send one data picture, then one scene picture. At 120 Hz the second scene picture repeats once, keeping four refreshes per game frame. The default build still checks the published 40 fps hashes.
+
+## 40 fps sender
 
 The code that runs inside GTA VI 01.002.001 when the game runs at 40 fps on a 120 Hz output. For every game picture it
 sends two pictures of its own in the two refreshes the game leaves free, before the game picture they belong to. With

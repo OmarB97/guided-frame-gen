@@ -64,6 +64,8 @@ The rest is in [docs/known-limits.md](docs/known-limits.md).
 
 ## Coming in v2.1
 
+The [2.1 test setup](docs/setup-2.1.md) covers the original PS5, 60 Hz capture and displays, and SDR output. Hardware checks are still pending.
+
 A 30 fps base mode (30 is what the game itself runs at, not the output frame rate) for the Pro and the base PS5, 60 Hz capture cards and screens, and SDR. v2.0 is HDR only. If you want a 30 fps base or you're on 60 Hz right now, v1.0.2 still does 30 to 60 on a Pro.
 
 ## About

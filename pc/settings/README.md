@@ -2,7 +2,9 @@
 <!-- SPDX-FileCopyrightText: Copyright 2026 OmarB97 -->
 # Settings files
 
-Copy two files next to `veyra_qml_ui.exe`.
+For [2.1 testing](../../docs/setup-2.1.md), copy the folders `1080p60-30`, `1440p60-30`, `1080p120-30` and `120hz` into `profiles` beside the app. The capture dialog copies one profile to `extguide.ini`. Keep `extguide-heartbeat.cfg` beside the app too.
+
+The files read next to `veyra_qml_ui.exe` are as follows.
 
 - `120hz/extguide.ini`: the 120 Hz setup of v2.0 (console output 1080p at 120 Hz, game at 40 fps, one data picture
   and two pick pictures per game frame, the HUD as its own layer, and from v2.0.3 on 4K color and the picture in play
@@ -21,12 +23,13 @@ is skipped):
 | Key | Default | 120 Hz file | Meaning |
 | --- | --- | --- | --- |
 | `enable` | 1 | 1 | 1: use the game's data. 0: do not use it. Data pictures are hidden either way. |
+| `capturegroup` | absent | 1 | Fixed when capture opens. 1 selects 1080p120 at 40 fps on Pro. For 30 fps use 2 for 1080p120, 3 for 1080p60 or 4 for 1440p60. Each requires the matching console file. Stop capture before switching. |
 | `refreshes` | 0 | 3 | Capture refreshes per game picture. 3 selects the 40 fps reader. 2 is the 60 Hz rhythm; 0 lets the reader learn it. |
 | `lag` | auto | auto | 40 fps only. Which data a game picture uses: `auto` = the checked data that fits the picture, or a fixed 0, 1 or 2 pictures earlier. |
 | `camfit` | 1 | 1 | 1: work the camera's move out of each data picture and give it to frame generation. |
 | `fzskip` | 1 | 1 | 1: after the game skipped a beat, do not generate pictures across the jump. |
 | `dump` | 0 | 0 | Set to N to write the next N capture samples as raw files into `extguide-dump`. |
-| `pieces` | picks | 4 | What the PC asks the console for while its stage for pick pictures is up. `4`: two pick pictures per game frame. `picks` (or 2): one pick picture. `soft` (or 3): the soft form. 0: none, the console shows the game's own picture. |
+| `pieces` | picks | 4 | What the PC asks the console for while its stage for pick pictures is up. `4` requests the packed format. A 60 Hz profile carries one picture per game frame, with extra samples in the 1440p margins. A 120 Hz profile carries two. `picks` (or 2): one pick picture. `soft` (or 3): the soft form. 0: none, the console shows the game's own picture. |
 | `piecesform` | 0 | 2 | The color form asked of the console. 2: 4K color. Every pick picture carries the color of one 2x2 block per group, and Veyra builds one color per block from two game frames. Needs a cheat file from v2.0.3 on. With an older one Veyra goes back to 1 by itself. 1: the color of the plain 2x2 mean with the mix's brightness. 0: the color of the mix. |
 | `piecesplain` | 0 | 1 | `piecesform=2`. 1: a game frame in play is put together from the rebuilt brightness and the block colors without the upscaler, and the upscaler doesn't run for it. The pause menu, the map, a cut and any picture without block colors still go through the upscaler. 0: the upscaler for every picture. |
 | `piecescolorguard` | 1 | (default) | `piecesform=2`. 1: three of the four blocks around a block must have changed before it gives up its color from the frame before, and a block whose old color doesn't fit between the colors around it is checked twice more. Less color trailing in fast motion. 0: the largest change next to it decides alone. |
@@ -39,7 +42,7 @@ is skipped):
 | `piecesscroll` | 0 | 1 | 1: text that scrolls by itself while the game reports no motion there (the chat on the in-game phone) is shown from the current picture alone. Off while the camera moves fast. |
 | `hud` | 0 | 2 | The HUD as its own layer. Needs `pieces=4` and a console build that sends HUD records. 0: off. 1: the layer is kept, the pictures still come with the HUD in (nothing on screen changes). 2: the console sends pick pictures without the HUD and the layer is laid over every output frame, last. |
 | `hudchecklimit` | 6000 | 6000 | The console checks its own pictures without the HUD. A game frame with more pixels off than this limit sends the PC back to pictures with the HUD in. 0 to 8294400. |
-| `hudcheckhold` | 240 | 240 | How many checked frames in a row must be at or under the limit before the PC returns to pictures without the HUD (240 = six seconds). 1 to 4000. |
+| `hudcheckhold` | 240 | 240 | How many checked frames in a row must be at or under the limit before the PC returns to pictures without the HUD (240 = six seconds at 40 fps or eight at 30 fps). 1 to 4000. |
 | `hudinterfacefg` | 1 | 1 | 1: pictures the console marks "all interface" (the map, the pause menu) go into frame generation like any picture with the HUD in. 0: they are shown as they are on every output frame. |
 | `hudblend` | 1 | 1 | 1: a generated frame gets a blend of the HUD layer of the game picture before and of this one, so a turning mini-map moves as often as the scene. 0: every frame of a game picture gets that picture's layer. |
 | `flickerreach` | 0 | 6 | The fast-pan rule of Veyra's frame generation anti-flicker. 0: Veyra's own rule. 1 to 8: a generated tile is not lifted above the darkest real tile within that many 16-pixel tiles each way. |

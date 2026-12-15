@@ -254,7 +254,7 @@ def main():
         parser.error("a C++20 compiler is required")
     msvc = Path(compiler).stem.lower() in {"cl", "clang-cl"}
     tests = (
-        "test_sixty_pairing", "test_forty", "test_forty_delivery", "test_forty_trace",
+        "test_capture_group", "test_sixty_pairing", "test_forty", "test_forty_delivery", "test_forty_trace",
         "test_forty_align", "test_hidden_data", "test_second_slot", "test_egs5", "test_zero_channels", "test_cadence",
         "camera_test", "freeze_test", "rec_test", "sizerule_test", "v2rules_test", "test_ui_mask", "test_thin_objects", "test_ui_mask_worker", "test_ui_zero",
     )

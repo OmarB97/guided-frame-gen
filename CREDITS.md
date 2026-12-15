@@ -10,7 +10,7 @@
 | [Veyra](https://github.com/Likely7/Veyra-NRVideo) | Likely7 | Capture, DLSS frame generation and display on the PC. | GPL-3.0 (Veyra states no "or later") | One patch on release v2.2.5 (commit 4be50a12): `pc/veyra-patches/`. |
 | [VI-Patch](https://github.com/ZiZc3/VI-Patch) | ZiZc3 | GTA VI patches we run alongside this one (no vignette, skip intro logos, weather fix, no depth of field). | No licence file found | Nothing. Get them from the author. |
 | [GTA VI PS5 patches](https://github.com/Eizovoid/gta-vi-ps5-patches) | Eizovoid | The "Close Game error fix" we run alongside this one. | No licence file found | Nothing. Get it from the author. |
-| Close-game fix | Found by Eizovoid; applied in this form by HSgod's fps unlocker | **Three of our 60 Hz cheat files carry it:** seven bytes of game code at one place are replaced so that the game skips a save-data probe on its way out and closes without hanging. The seven new bytes are the same as theirs; we worked them out again and checked them against game version 01.002.001. | No licence file found in either repository | The idea, the place and those seven bytes. No file or line of theirs. |
+| Close-game fix | Found by Eizovoid; applied in this form by HSgod's fps unlocker | The 60 Hz files for game version 01.002.001 use the same seven bytes to prevent a hang when closing the game without an unlocker. | No licence file found in either repository | The idea, the place and those seven bytes. No file or line of theirs. |
 | Locked 60 and 40 FPS patch lines | Criminal | The frame-rate lines that ps5-mvfg and VI-Patch carry. The first 40 fps tests ran on the "Locked 40 FPS (120 Hz)" line; the 40 fps profile no longer uses it. | Unknown | Nothing. |
 | [ps5-mvfg](https://github.com/Swordpdf/ps5-mvfg) | Swordpdf | Source of the "Locked 40 FPS (120 Hz)" and "PSSR off" lines used in the first 40 fps tests; a frame generation project we compare against. | GPL-3.0-or-later | Nothing. |
 | [PS Patch System](https://github.com/illusionyy/ps-patch-system) | illusionyy | 120 Hz video output (`apply_120hz_videoout`): how the first 40 fps tests got 120 Hz, and the method the fps unlocker's own 120 Hz switch is based on (its README says so). The 40 fps profile no longer needs it. | Has its own LICENSE file | Nothing. Get it from the author. |
@@ -63,11 +63,11 @@ assets belong to their owners.
 
 No game files or assets, no system files, no keys, no jailbreak payloads, no game installation or dumping tools, no
 NVIDIA or Qt files. No patch lines of other authors, with one exception that is credited above: the seven-byte
-close-game fix in three 60 Hz cheat files has the same bytes as the fix found by Eizovoid and applied by HSgod's fps
+close-game fix in the 60 Hz files for 01.002.001 has the same bytes as the fix found by Eizovoid and applied by HSgod's fps
 unlocker. Game addresses, the values written to them and the values the
 read-only checks expect are the game-specific content. The checks expect values the game keeps in memory (buffer
 sizes, screen count, HDR format, frame time, flip interval), never code bytes. Bytes of the game's program that
-the cheat files do hold: the original value of the one hook byte, and in those three files the seven original bytes
+the cheat files do hold: the original value of the one hook byte, and in those files the seven original bytes
 at the close fix. The helper compares them before it writes and puts them back when the entry is switched off. Two words of the GPU dispatch packet are copied from the running
 game at setup; no file here holds them. One checksum of game data remains: the CRC-32 of the game's
 304-byte shader header, which the stub compares before it uses its copy.

@@ -686,7 +686,7 @@ index f97ca83bbce24fe8ff526497d937d331e213d2d7..e206ff3bb25220e9026ec8917a08b163
      void gpuRead(ID3D12Fence* object, uint64_t value) { std::lock_guard lock(mutex_); fence_ = object; fenceValue_ = value; }
      bool gpuBusy() { std::lock_guard lock(mutex_); return fence_ && fence_->GetCompletedValue() < fenceValue_; }
 diff --git a/include/veyra/pipeline/EnhanceGraph.h b/include/veyra/pipeline/EnhanceGraph.h
-index bcfd919ce2570f6b284a288fb5c943ae71f8ce4b..b40026c26d7daca2c2ad59277f9aabd1fd72ab6e 100644
+index bcfd919ce2570f6b284a288fb5c943ae71f8ce4b..9f74b25cd91b9f9a0b8389c7628c09221f56caa1 100644
 --- a/include/veyra/pipeline/EnhanceGraph.h
 +++ b/include/veyra/pipeline/EnhanceGraph.h
 @@ -1,4 +1,10 @@
@@ -700,7 +700,19 @@ index bcfd919ce2570f6b284a288fb5c943ae71f8ce4b..b40026c26d7daca2c2ad59277f9aabd1
  #include "veyra/engine/EffectChain.h"
  #include <atomic>
  #include <optional>
-@@ -192,6 +198,16 @@ struct EnhanceGraphDesc {
+@@ -145,7 +151,10 @@ struct EnhanceGraphDesc {
+     // RTX Video HDR is an SDR -> HDR stage: it only ever runs for an SDR input,
+     // and an HDR source keeps the native HDR path (HDR10 / Dolby Vision) instead of
+     // being tone-mapped down first.
+-    bool hdrWorking() const {return hdrInput&&hdrOutput;}
++    // The reconstruction needs linear HDR even when the presentation surface is SDR.
++    bool guidedCapture=false;
++    bool guidedSdr() const {return guidedCapture&&hdrInput&&!hdrOutput;}
++    bool hdrWorking() const {return hdrInput&&(hdrOutput||guidedCapture);}
+     bool convertVideoHdr() const {return videoHdr.enabled&&hdrOutput&&!hdrInput;}
+     bool highQualityPresentation = false; // high-quality screen resampling (the app sets it for every source)
+     bool rgbInput = false;       // allocate direct RGBA ingestion before NGX creation
+@@ -192,6 +201,16 @@ struct EnhanceGraphDesc {
      bool hudLock=false; // Live HUD Lock (HudLock.h, from PushFPS), optionally restore original pixels on every output
      engine::HudProtectMode hudProtect=engine::HudProtectMode::Off;
      bool subtitleHold=false;
@@ -717,7 +729,7 @@ index bcfd919ce2570f6b284a288fb5c943ae71f8ce4b..b40026c26d7daca2c2ad59277f9aabd1
      bool dynamicHud=false;
      bool hudAllEffects=false;
      bool restoresHud() const {
-@@ -677,6 +693,20 @@ struct EnhanceGraphDesc {
+@@ -677,6 +696,20 @@ struct EnhanceGraphDesc {
      ID3D12Resource* srMotionProbe = nullptr;
      // Same borrowed diagnostic contract as srMotionProbe, for FG only.
      ID3D12Resource* fgMotionProbe = nullptr;
@@ -738,7 +750,7 @@ index bcfd919ce2570f6b284a288fb5c943ae71f8ce4b..b40026c26d7daca2c2ad59277f9aabd1
      // Optional preview-only, bounded actual-size pool on this same snippet
      // session. Admission stays at the normal-load configurations measured.
      std::optional<uint32_t> nrAutoPoolLayer;
-@@ -762,6 +792,46 @@ public:
+@@ -762,6 +795,46 @@ public:
      // an independent command ring only. Must not re-enter process, reset,
      // timing collection, or structural/settings mutation. Resolving an old
      // lease's status and recording its consumer fence are allowed. Never retained.
@@ -785,7 +797,7 @@ index bcfd919ce2570f6b284a288fb5c943ae71f8ce4b..b40026c26d7daca2c2ad59277f9aabd1
      bool process(const AVFrame* frame, double ptsMs, bool reset, FrameOutputs& out, uint64_t sourceFrameId = 0, const ColorDescription* color = nullptr, const HardwareSurfaceInput* hardwareSurface = nullptr, bool retainReferences = true, const FgAdmission& admitFg = {}, unsigned previewMultiplier = 0, bool pausedResidualRefresh = false, const std::function<void()>& previewCheckpoint = {}, const AVFrame* doviEl = nullptr, const DoviP7Constants* doviP7 = nullptr,
                   bool deferVfgBorderFlow = true);
      bool nextFrameSlotAvailable()const {
-@@ -1073,6 +1143,40 @@ public:
+@@ -1073,6 +1146,40 @@ public:
      uint8_t nrModelLabModels() const { return nrModelLabModels_; }
  
  private:
@@ -826,7 +838,7 @@ index bcfd919ce2570f6b284a288fb5c943ae71f8ce4b..b40026c26d7daca2c2ad59277f9aabd1
      bool nrPreparing_=false;
      bool pendingNrEnabled_=false;
      engine::FailedBackend failedBackend_=engine::FailedBackend::None;
-@@ -1448,7 +1552,9 @@ private:
+@@ -1448,7 +1555,9 @@ private:
      std::unique_ptr<gfx::RifeDmlBackend> rife_;
      std::unique_ptr<HudLock> hudLock_;  // Live HUD Lock (from PushFPS)
      bool initHudLock();
@@ -839,10 +851,10 @@ index bcfd919ce2570f6b284a288fb5c943ae71f8ce4b..b40026c26d7daca2c2ad59277f9aabd1
      void composeHudProtect(ID3D12GraphicsCommandList*,unsigned slot,unsigned parity,unsigned subframe,unsigned multiplier);
 diff --git a/include/veyra/pipeline/ExtGuide40.h b/include/veyra/pipeline/ExtGuide40.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..bac7dfe30e6b4682733b7bdce0f7fffe290e65e6
+index 0000000000000000000000000000000000000000..a3aa6f380f3c4379e4ccd5805b9f316de06f1989
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuide40.h
-@@ -0,0 +1,499 @@
+@@ -0,0 +1,514 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +#pragma once
@@ -878,7 +890,7 @@ index 0000000000000000000000000000000000000000..bac7dfe30e6b4682733b7bdce0f7fffe
 +// pictures that follow), place in the group 1, data pictures per group 1, then mode 2 bits and 2 zero bits where version
 +// 4 has four zero bits. mode: 0 one game picture follows, the game's own; 1 one pieces picture, table picks; 2 one pieces
 +// picture, table soft; 3 two pick pictures, A then B.
-+struct PackedHeader5 {bool ok=false,dim=false;uint8_t counter=0,mode=0;};
++struct PackedHeader5 {bool ok=false,dim=false;uint8_t counter=0,mode=0;bool wide=false;};
 +inline PackedHeader5 parsePackedHeader5(const P010View& f){
 +    PackedHeader5 h;if(!f.y||f.w!=k1080pW||f.h!=k1080pH)return h;
 +    uint16_t lo=1023,hi=0;for(unsigned i=0;i<96;++i){auto v=f.Y(i,0);lo=std::min(lo,v);hi=std::max(hi,v);}
@@ -886,17 +898,32 @@ index 0000000000000000000000000000000000000000..bac7dfe30e6b4682733b7bdce0f7fffe
 +    std::array<uint8_t,96> bits{};for(unsigned i=0;i<96;++i)bits[i]=uint8_t(f.Y(i,0)>=threshold);
 +    const auto num=[&](unsigned at,unsigned n){unsigned v=0;for(unsigned i=0;i<n;++i)v=(v<<1)|bits[at+i];return v;};
 +    if(num(0,8)!=0xd7||num(8,4)!=5||num(12,4)!=8||num(16,12)!=second::kGridW||num(28,12)!=second::kGridH||num(40,13)!=kW||num(53,13)!=kH||
-+        num(66,2)!=1||num(68,4)!=13||num(80,2)!=1||num(82,2)!=1||num(86,2))return h;
++        num(66,2)!=1||num(68,4)!=13||num(80,2)!=1||num(82,2)!=1||num(87,1)||(num(86,1)&&num(84,2)!=1))return h;
 +    uint8_t crc=0;for(unsigned i=0;i<88;++i){crc^=uint8_t(bits[i]<<7);crc=(crc&128)?uint8_t((crc<<1)^7):uint8_t(crc<<1);}
 +    if(crc!=num(88,8))return h;
-+    h.ok=true;h.dim=hi-lo<700;h.counter=uint8_t(num(72,8));h.mode=uint8_t(num(84,2));return h;
++    h.ok=true;h.dim=hi-lo<700;h.counter=uint8_t(num(72,8));h.mode=uint8_t(num(84,2));h.wide=num(86,1)!=0;return h;
 +}
 +// Which data header a captured sample carries: 0 none, 1 a base (or the 60 Hz data picture), 2 a 40 fps detail or the
 +// data picture of a group with two pick pictures (version 5).
 +// Read on every readable sample whether or not the data is used: a sample with a header is a data picture and never
 +// goes to the screen. extguide.ini enable=0 only stops the data being used; the console may go on sending for a
 +// few seconds until the heartbeat stops it.
-+inline uint8_t dataHeaderKind(const P010View& f){return uint8_t(parseHeaderV2(f).ok?1:parsePackedHeader40(f).ok||parsePackedHeader5(f).ok?2:0);}
++// Visibility must not depend on whether this version, mode or grid can be decoded.
++inline bool packedDataMarker(const P010View& f){
++    if(!f.y||f.w<96||!f.h||f.yStride<192)return false;
++    uint16_t lo=1023,hi=0;
++    for(unsigned i=0;i<96;++i){const auto v=f.Y(i,0);lo=std::min(lo,v);hi=std::max(hi,v);}
++    const unsigned threshold=hi-lo>=120?(lo+hi+1)/2:502;
++    unsigned prefix=0,check=0;uint8_t crc=0;
++    for(unsigned i=0;i<96;++i){
++        const unsigned bit=f.Y(i,0)>=threshold;
++        if(i<12)prefix=(prefix<<1)|bit;
++        if(i<88){crc^=uint8_t(bit<<7);crc=uint8_t((crc<<1)^((crc&128)?7:0));}
++        else check=(check<<1)|bit;
++    }
++    return (prefix>>4)==0xd7&&(prefix&15)>=4&&check==crc;
++}
++inline uint8_t dataHeaderKind(const P010View& f){return uint8_t(parseHeaderV2(f).ok?1:packedDataMarker(f)?2:0);}
 +// What the reader made of one detail picture. Naming the first failed check
 +// changes no decision: a detail is used only when every check passes.
 +enum class DetailResult:uint8_t{
@@ -2068,6 +2095,170 @@ index 0000000000000000000000000000000000000000..5a698c59ceacd9b22deb605f9b35cb26
 +    }
 +    std::vector<Sample> s_;std::vector<double> r0_,r1_,j_,wt_,e_;
 +    double fov_=50.0,p_[6]{};int dir_=-1;unsigned calls_=0;
++};
++}
+diff --git a/include/veyra/pipeline/ExtGuideCaptureGroup.h b/include/veyra/pipeline/ExtGuideCaptureGroup.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..e09c3b47e45eaaace768b884a8456885cd585871
+--- /dev/null
++++ b/include/veyra/pipeline/ExtGuideCaptureGroup.h
+@@ -0,0 +1,158 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// SPDX-FileCopyrightText: Copyright 2026 OmarB97
++#pragma once
++#include "veyra/pipeline/ExtGuide40.h"
++#include "veyra/pipeline/ExtGuidePieces.h"
++#include <mutex>
++#include "veyra/pipeline/ExtGuideSetup.h"
++
++namespace veyra::extguide {
++inline int64_t groupClock(){
++    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
++}
++inline bool groupFile(const std::string& list,int group){
++    if(group<1||group>4||list.empty()||list.size()>=131072||list.find_last_not_of(" \r\n\t")!=list.rfind('}')||
++       list.find('}')==std::string::npos)return false;
++    const char* modes[]={"","","1080p 120 Hz","1080p 60 Hz","1440p 60 Hz"};
++    const std::string name=std::string("Motion data: ")+modes[group]+" at 30 fps (leave on)";
++    const auto first=list.find(" at 30 fps (leave on)");
++    const auto unique=[&](const std::string& s){
++        const auto at=list.find(s);return at!=std::string::npos&&list.find(s,at+1)==std::string::npos&&piecesListFind(list,s)>=0;
++    };
++    if(group==1)return first==std::string::npos&&unique("Motion data: motion and depth buffers ready (check)")&&
++        unique("Motion data: video setup ready (check)")&&unique("Motion data: pieces picture (leave on)")&&
++        unique("Motion data for Veyra");
++    return first!=std::string::npos&&list.find(" at 30 fps (leave on)",first+1)==std::string::npos&&
++        unique(name)&&unique("Motion data: pieces picture (leave on)")&&unique("Motion data for Veyra");
++}
++inline bool groupOff(const std::string& state){
++    return state=="off"||state=="no_game"||state=="not_allowed"||state=="refused";
++}
++
++// Only the capture thread consumes slots. The heartbeat thread sets permission before
++// its first request, stops on silence and drains the physical queue after a confirmed off.
++class CaptureGroup {
++public:
++    enum class Phase { Plain, Starting, Running, Stopping, Drain, Done };
++    enum class Advice { None, File, Permission, Disk };
++    void advise(Advice a){std::lock_guard lock(m_);advice_=a;}
++    Advice advice()const{std::lock_guard lock(m_);return advice_;}
++    enum class Sample { Hold, Plain, Data, Pick, Wide };
++    void open(int group,bool pending){
++        std::lock_guard lock(m_);
++        advice_=Advice::None;group_=group;phase_=pending?Phase::Stopping:Phase::Plain;
++        remaining_=0;on_=false;last_=header_=start_=drain_=delivered_=0;
++    }
++    int group()const{std::lock_guard lock(m_);return group_;}
++    Phase state(int64_t now){std::lock_guard lock(m_);tick(now);return phase_;}
++    bool begin(int64_t now){
++        std::lock_guard lock(m_);tick(now);
++        if(group_<1||group_>4||phase_!=Phase::Plain||!last_||now-last_>=250)return false;
++        advice_=Advice::None;phase_=Phase::Starting;start_=now+5000;on_=false;return true;
++    }
++    void onReply(int64_t now){
++        std::lock_guard lock(m_);
++        if(!on_&&phase_==Phase::Starting){start_=now+1000;on_=true;}
++    }
++    // A Pro at 40 fps can already send on the first beat. It has no separate
++    // group switch. Keep its ordinary picture live until the helper reports on.
++    void awaitingGame(int64_t now){
++        std::lock_guard lock(m_);
++        if(group_==1&&!on_&&phase_==Phase::Starting)start_=now+5000;
++    }
++    void stop(){
++        std::lock_guard lock(m_);
++        if(phase_!=Phase::Drain&&phase_!=Phase::Done)phase_=Phase::Stopping;
++    }
++    void confirmed(int64_t now){
++        std::lock_guard lock(m_);
++        if(phase_==Phase::Stopping){drain_=now+500;phase_=Phase::Drain;}
++    }
++    // A local escape only after the user closes the game. No new requests,
++    // no assumption about the helper and no clearing its persistent stop record.
++    bool gameClosed(int64_t now){
++        std::lock_guard lock(m_);
++        if(phase_!=Phase::Stopping)return false;
++        phase_=Phase::Drain;drain_=now+500;return true;
++    }
++    Sample sample(int64_t now,bool readable,bool marker,const PackedHeader5& header){
++        std::lock_guard lock(m_);tick(now);last_=now;
++        if(!readable&&group_>=1)phase_=Phase::Stopping;
++        if(phase_==Phase::Stopping||phase_==Phase::Drain)return Sample::Hold;
++        if(phase_==Phase::Plain||phase_==Phase::Done){
++            if(marker){phase_=Phase::Stopping;return Sample::Hold;}
++            return Sample::Plain;
++        }
++        if(group_==1){
++            if(marker){
++                if(!header.ok||header.wide||header.mode!=3){phase_=Phase::Stopping;return Sample::Hold;}
++                phase_=Phase::Running;return Sample::Data;
++            }
++            // Keep the proven Pro delivery rules for covered and repeated slots.
++            return phase_==Phase::Starting&&on_?Sample::Hold:Sample::Plain;
++        }
++        if(marker){
++            if(!header.ok||header.wide!=(group_==4)||header.mode!=(group_==2?3:1)){
++                phase_=Phase::Stopping;return Sample::Hold;
++            }
++            if(phase_==Phase::Starting)delivered_=now;
++            phase_=Phase::Running;header_=now;remaining_=group_==2?2:1;
++            return Sample::Data;
++        }
++        if(!remaining_||phase_!=Phase::Running)return Sample::Hold;
++        if(!--remaining_)delivered_=now;
++        return group_==4?Sample::Wide:Sample::Pick;
++    }
++private:
++    void tick(int64_t now){
++        if(phase_==Phase::Drain&&now>=drain_)phase_=Phase::Done;
++        if((phase_==Phase::Starting&&now>=start_)||(phase_==Phase::Running&&group_!=1&&(now-header_>=250||now-delivered_>=250))||
++           ((phase_==Phase::Starting||phase_==Phase::Running)&&now-last_>=250))phase_=Phase::Stopping;
++    }
++    mutable std::mutex m_;
++    Advice advice_=Advice::None;
++    Phase phase_=Phase::Plain;int group_=0,remaining_=0;bool on_=false;
++    int64_t last_=0,header_=0,start_=0,drain_=0,delivered_=0;
++};
++inline CaptureGroup& captureGroup(){static CaptureGroup value;return value;}
++
++// A 1440p capture is a carrier. The normal capture pool and all downstream readers
++// see a 1080p picture. No interpolation touches the packet or rotates the pick grid.
++struct WidePicture {
++    std::vector<uint16_t> pixels;
++    std::shared_ptr<std::vector<uint16_t>> partner;
++    bool convert(const uint8_t* data,size_t bytes,size_t pitch,size_t offset,size_t uvPitch,CaptureGroup::Sample kind){
++        partner.reset();
++        if(!data||pitch<5120||uvPitch<5120||offset>bytes||pitch>offset/1440||uvPitch>(bytes-offset)/720||
++           kind==CaptureGroup::Sample::Hold)return false;
++        pixels.resize(1920*1620);
++        const auto row=[&](unsigned y){return data+size_t(y)*pitch;};
++        const auto uv=[&](unsigned y){return data+offset+size_t(y)*uvPitch;};
++        uint16_t* color=pixels.data()+1920*1080;
++        if(kind==CaptureGroup::Sample::Plain){
++            // Preserve the entire image including the edges. Chroma travels as pairs.
++            for(unsigned y=0;y<1080;++y){
++                auto* dst=pixels.data()+y*1920;const auto* src=row((4*y+2)/3);
++                for(unsigned x=0;x<1920;++x)std::memcpy(dst+x,src+2*((4*x+2)/3),2);
++            }
++            for(unsigned y=0;y<540;++y){
++                const auto* src=uv((4*y+2)/3);
++                for(unsigned x=0;x<960;++x)std::memcpy(color+1920*y+x*2,src+4*((4*x+2)/3),4);
++            }
++            return true;
++        }
++        for(unsigned y=0;y<1080;++y)std::memcpy(pixels.data()+1920*y,row(y),3840);
++        for(unsigned y=0;y<540;++y)std::memcpy(color+1920*y,uv(y),3840);
++        if(kind==CaptureGroup::Sample::Wide){
++            // The filter on the cable can mix the neighbouring packed margin into the last chroma pair.
++            for(unsigned y=0;y<539;++y)std::memcpy(color+1920*y+1918,color+1920*y+1916,4);
++            std::memcpy(color+1920*539,color+1920*538,3840);
++            partner=std::make_shared<std::vector<uint16_t>>(1920*1080);
++            for(unsigned y=120;y<480;++y)std::memcpy(partner->data()+1920*y,row(y+960),3840);
++            for(unsigned y=480;y<960;++y)for(unsigned strip=0;strip<3;++strip)
++                std::memcpy(partner->data()+1920*y+640*strip,row(y-480+strip*480)+3840,1280);
++        }
++        return true;
++    }
 +};
 +}
 diff --git a/include/veyra/pipeline/ExtGuideCatch.h b/include/veyra/pipeline/ExtGuideCatch.h
@@ -3345,10 +3536,10 @@ index 0000000000000000000000000000000000000000..2e7eaa9179b55e5487a81fa3fbcb54e2
 +}
 diff --git a/include/veyra/pipeline/ExtGuideDecider.h b/include/veyra/pipeline/ExtGuideDecider.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..a5a18cf880a47db5d04911664947d1b085acedcb
+index 0000000000000000000000000000000000000000..e00f0f8da477a97f0921ddd34ac148c11202151a
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideDecider.h
-@@ -0,0 +1,628 @@
+@@ -0,0 +1,637 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +#pragma once
@@ -3537,13 +3728,16 @@ index 0000000000000000000000000000000000000000..a5a18cf880a47db5d04911664947d1b0
 +    // The zero step's mode bits (ExtGuideUiZero.h) for uizero: 1 motion 0 + 2 nearest depth + 8 strict marks = 11; with
 +    // uizero=2 also 16, no body marks = 27; 0 off.
 +    unsigned uiZeroMode()const{return uizero==2?27u:uizero?11u:0u;}
-+    bool textMaskOn()const{return textmask<0?refreshes==3:textmask!=0;}
++    int capturegroup=0;
++    bool packed()const{return refreshes==3||capturegroup>=2;}
++    bool textMaskOn()const{return textmask<0?packed():textmask!=0;}
 +    bool operator==(const Settings&)const=default;
 +    // lines (when asked for): -1 the file could not be opened, else how many lines it held that are not empty. The
 +    // engine's once-a-second read keeps what it had when that is under 1: the file is being written at that instant.
 +    static Settings load(const std::wstring& path,int* lines=nullptr){Settings s;FILE* f=nullptr;if(lines)*lines=-1;if(_wfopen_s(&f,path.c_str(),L"r")||!f)return s;if(lines)*lines=0;char line[256];
 +        while(fgets(line,sizeof line,f)){if(lines&&line[0]!='\n'&&line[0]!='\r'&&line[0])++*lines;char key[64]={};int v=0;
 +            if(sscanf_s(line," %63[a-z] = %d",key,unsigned(sizeof key),&v)==2){const std::string k(key);
++            if(k=="capturegroup")s.capturegroup=v>=1&&v<=4?v:-1;
 +            if(k=="piecesfinder"&&(v==0||v==1))s.piecesfinder=v;   // on a line of its own: every branch edits the chain below
 +            if(k=="piecesfast"&&(v==0||v==1))s.piecesfast=v;   // text stability, each on a line of its own
 +            if(k=="piecesrim"&&(v==0||v==1))s.piecesrim=v;
@@ -3577,7 +3771,13 @@ index 0000000000000000000000000000000000000000..a5a18cf880a47db5d04911664947d1b0
 +            else if(k=="piecesform"&&v>=0&&v<=2)s.piecesform=v;}
 +            else{std::string t;for(const char* c=line;*c;++c)if(*c!=' '&&*c!='\t'&&*c!='\r'&&*c!='\n')t+=*c;if(t=="lag=auto")s.lag=-1;
 +                else if(t.rfind("pieces=",0)==0)s.pieces=t=="pieces=picks"?2:t=="pieces=soft"?3:0;}}   // anything not understood: none
-+        fclose(f);return s;}
++        fclose(f);
++        if(s.capturegroup==1)s.refreshes=3;
++        else if(s.capturegroup>=2){
++            s.refreshes=s.capturegroup==2?4:2;
++            if(s.capturegroup>=3){s.piecesform=1;s.piecesplain=0;}
++        }else if(s.capturegroup<0)s.enable=false;
++        return s;}
 +};
 +inline std::atomic<bool>& enabledFlag(){static std::atomic<bool> f{true};return f;}
 +inline std::atomic<bool>& fortyFlag(){static std::atomic<bool> f{false};return f;}
@@ -4042,12 +4242,39 @@ index 0000000000000000000000000000000000000000..0ce0318a52cb60bb1b121c63c6671514
 +    std::array<uint32_t,kBins> hist_{};uint64_t moving_=0,late_=0,long_=0,extra_=0;uint32_t longest_=0;
 +};
 +}
+diff --git a/include/veyra/pipeline/ExtGuideGroupFile.h b/include/veyra/pipeline/ExtGuideGroupFile.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..b3186175bfc2d99cf97cb5fd7c6e2f7cf945973b
+--- /dev/null
++++ b/include/veyra/pipeline/ExtGuideGroupFile.h
+@@ -0,0 +1,21 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// SPDX-FileCopyrightText: Copyright 2026 OmarB97
++#pragma once
++#include <windows.h>
++#include <string>
++namespace veyra::extguide {
++// Failure to read an existing record is an unconfirmed stop. The record never contains a host or token.
++inline bool groupPending(const std::wstring& path){
++    HANDLE h=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
++    if(h==INVALID_HANDLE_VALUE)return GetLastError()!=ERROR_FILE_NOT_FOUND;
++    DWORD got=0;char c=0;const bool clean=ReadFile(h,&c,1,&got,nullptr)&&got==1&&c=='0';
++    CloseHandle(h);return !clean;
++}
++inline bool groupJournal(const std::wstring& path,bool pending){
++    HANDLE h=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,FILE_FLAG_WRITE_THROUGH,nullptr);
++    if(h==INVALID_HANDLE_VALUE)return false;
++    DWORD wrote=0;const char c=pending?'1':'0';
++    const bool ok=WriteFile(h,&c,1,&wrote,nullptr)&&wrote==1&&FlushFileBuffers(h);
++    CloseHandle(h);return ok;
++}
++}
 diff --git a/include/veyra/pipeline/ExtGuideHeartbeat.h b/include/veyra/pipeline/ExtGuideHeartbeat.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..272decd1e59e2e4231058bf73370377fdfba5e9a
+index 0000000000000000000000000000000000000000..ef32da36d0c66a36c86c1b049f36ad0c0a4adfa1
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideHeartbeat.h
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,280 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +// ExtGuideHeartbeat.h -- the dead-man heartbeat to the PS5 helper.
@@ -4091,24 +4318,27 @@ index 0000000000000000000000000000000000000000..272decd1e59e2e4231058bf73370377f
 +#include <string>
 +#include <thread>
 +#pragma comment(lib,"winhttp.lib")
-+#include "veyra/pipeline/ExtGuidePieces.h"
++#include "veyra/pipeline/ExtGuideCaptureGroup.h"
++#include "veyra/pipeline/ExtGuideGroupFile.h"
 +namespace veyra::extguide {
 +class Heartbeat {
 +public:
 +    struct Stats {uint64_t sent=0,ok=0,fail=0;std::string lastState;};
 +    using LogFn=std::function<void(const std::string&)>;
 +    explicit Heartbeat(const std::wstring& dir,LogFn log):log_(std::move(log)){
++        journal_=dir+L"extguide-capture.pending";
 +        if(!loadCfg(dir+L"extguide-heartbeat.cfg")||!enable_){log_("heartbeat disabled (no extguide-heartbeat.cfg or enable=0): motion data stays off");return;}
 +        session_=WinHttpOpen(L"extguide-heartbeat/1",WINHTTP_ACCESS_TYPE_NO_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0);
 +        if(!session_){log_("heartbeat disabled: WinHttpOpen failed");return;}
 +        WinHttpSetTimeouts(session_,500,500,500,500);t0_=nowMs();
-+        log_("heartbeat on: "+narrow(host_)+":"+std::to_string(port_)+narrow(path_)+" every 1 s while capture is live");
++        log_("heartbeat on every 1 s while capture is live");
 +        thread_=std::thread([this]{run();});
 +    }
 +    ~Heartbeat(){
 +        if(thread_.joinable()){{std::lock_guard l(m_);stop_=true;}cv_.notify_all();thread_.join();
 +            if(token_.empty())log_("heartbeat closed (helper never reached: nothing to switch off)");   // no 2 s stall at close
-+            else{if(byName_&&switch_!=Switch::Off&&checkEntry())togglePieces(false);   // the console keeps the switch: off before the final beat
++            else{if(!captureGroup().group()&&byName_&&switch_!=Switch::Off&&checkEntry())togglePieces(false);   // the console keeps the switch: off before the final beat
++                if(pending_||stopping_)captureGroup().stop();
 +                const bool ok=post(false);log_(std::string("heartbeat final off sent: ")+(ok?"ok":"failed (helper turns data off within 3 s anyway)"));}}
 +        if(session_)WinHttpCloseHandle(session_);
 +    }
@@ -4145,7 +4375,66 @@ index 0000000000000000000000000000000000000000..272decd1e59e2e4231058bf73370377f
 +        auto e=p;while(e<j.size()&&j[e]!=','&&j[e]!='}'&&j[e]!=' ')++e;return j.substr(p,e-p);}
 +    bool fetchToken(){std::string rep;const DWORD code=http(L"GET",L"/api/token",L"",{},rep);token_=code==200?field(rep,"token"):std::string();
 +        if(token_.empty()){noteState("no-token");return false;}return true;}
-+    void run(){std::unique_lock l(m_);
++    bool matchingList(int group){
++        if(token_.empty()&&!fetchToken())return false;
++        std::string list;
++        const std::wstring hdr=L"Content-Type: application/json\r\nX-PS5U-Token: "+std::wstring(token_.begin(),token_.end())+L"\r\n";
++        const DWORD code=http(L"POST",L"/api/cheats/list",hdr,"{\"title_id\":\"PPSA38500\"}",list,131072);
++        if(code==401)token_.clear();
++        return code==200&&groupFile(list,group);
++    }
++    void runGroup(){
++        using P=CaptureGroup::Phase;
++        auto& guard=captureGroup();
++        int64_t next=0;bool warned=false;unsigned last=0;
++        std::unique_lock lock(m_);
++        while(!stop_){
++            lock.unlock();
++            const int64_t now=nowMs();const int group=guard.group();
++            auto state=guard.state(now);
++            if(state==P::Done){log_("Motion data stopped. Restart capture to enable it again.");return;}
++            const unsigned word=beatWord();
++            if(state==P::Running&&(now-lastLive_.load()>=1000||!piecesWordTwo(word)))guard.stop();
++            if(state==P::Plain&&now>=next&&now-lastLive_.load()<1000&&piecesWordTwo(word)){
++                next=now+1000;
++                if(!matchingList(group)){
++                    guard.advise(CaptureGroup::Advice::File);
++                    if(!warned)log_("Check the console helper and install just the motion file matching the selected capture profile.");
++                    warned=true;
++                }else if(group!=1&&(!post(true,0,true)||!dataOn())){
++                    // The user may start capture before the game. Run the helper's stable
++                    // checks with neither value set. Nothing packed can be sent yet.
++                    const auto reason=stats().lastState;
++                    guard.advise(reason=="no_game"||reason=="waiting"||reason=="setting_up"?
++                        CaptureGroup::Advice::None:CaptureGroup::Advice::Permission);
++                    next=nowMs()+1000;
++                }else if(!groupJournal(journal_,true)){
++                    guard.advise(CaptureGroup::Advice::Disk);
++                    log_("Cannot save the stop record beside the app. Motion data stays off.");return;
++                }else if(guard.begin(nowMs())){
++                    pending_=true;next=0;
++                }else guard.stop();
++            }
++            const auto current=guard.state(nowMs());
++            if(current==P::Stopping){
++                if(!stopping_||now>=next){
++                    if(!stopping_)log_("Capture changed or data stopped. Waiting for the helper to switch off motion data.");
++                    stopping_=true;post(false);next=nowMs()+1000;
++                }
++            }else if((current==P::Starting||current==P::Running)&&(now>=next||last!=word)){
++                if(!piecesWordTwo(word)||!post(true,group))guard.stop();
++                last=word;next=nowMs()+1000;
++            }
++            lock.lock();cv_.wait_for(lock,std::chrono::milliseconds(25),[this]{return stop_;});
++        }
++    }
++    void run(){
++        if(captureGroup().group()>=1||groupPending(journal_)){
++            pending_=groupPending(journal_);
++            if(pending_)captureGroup().stop();
++            runGroup();return;
++        }
++        std::unique_lock l(m_);
 +        while(!stop_){l.unlock();bool taken=false;
 +            if(nowMs()-lastLive_.load(std::memory_order_relaxed)<1000){   // no live capture -> no beat -> data off in 3 s
 +                if(byName_&&token_.empty())fetchToken();   // the console's pieces switch is set before the first alive beat
@@ -4163,11 +4452,12 @@ index 0000000000000000000000000000000000000000..272decd1e59e2e4231058bf73370377f
 +    void noteState(const std::string& state){bool changed=false;{std::lock_guard l(sm_);changed=state!=st_.lastState;st_.lastState=state;}
 +        on_.store(state=="on",std::memory_order_relaxed);
 +        if(changed)log_("heartbeat helper state: "+state);}
-+    bool post(bool alive){
++    bool post(bool alive,int group=0,bool probe=false){
 +        if(token_.empty()&&!fetchToken()){std::lock_guard l(sm_);++st_.sent;++st_.fail;return false;}
-+        const unsigned pieces=alive?beatWord():0u;
-+        char body[256];snprintf(body,sizeof body,"{\"title_id\":\"PPSA38500\",\"alive\":%d,\"gta\":%d,\"beat\":%d,\"seq\":%llu,\"t\":%lld,\"pieces\":%u}",
-+            alive?1:0,gta_.load()?1:0,beat_.load()?1:0,(unsigned long long)++seq_,(long long)(nowMs()-t0_),pieces);
++        const unsigned pieces=alive&&!probe?beatWord():0u;
++        const std::string request=alive&&group>=2?",\"group\":"+std::to_string(group):"";
++        char body[256];snprintf(body,sizeof body,"{\"title_id\":\"PPSA38500\",\"alive\":%d,\"gta\":%d,\"beat\":%d,\"seq\":%llu,\"t\":%lld,\"pieces\":%u%s}",
++            alive?1:0,gta_.load()?1:0,beat_.load()?1:0,(unsigned long long)++seq_,(long long)(nowMs()-t0_),pieces,request.c_str());
 +        if(pieces!=lastPieces_){lastPieces_=pieces;const unsigned t=piecesWordTable(pieces);
 +            log_(std::string("heartbeat asks the console for pieces: ")+(t==2?"picks":t==3?"soft":t==1?"average":"none")+(piecesWordTwo(pieces)?
 +                ", two pick pictures per game frame":"")+(piecesWordForm(pieces)>=2u?" (color form 2: one block's color per pick picture, word "+std::to_string(pieces)+")":piecesWordForm(pieces)?" (colour of the mean, word "+std::to_string(pieces)+")":
@@ -4184,9 +4474,19 @@ index 0000000000000000000000000000000000000000..272decd1e59e2e4231058bf73370377f
 +        const bool ok=code==200&&field(rep,"ok")=="true";
 +        {std::lock_guard l(sm_);++st_.sent;ok?++st_.ok:++st_.fail;}
 +        noteState(code==0?"no-reply":code!=200?"http-"+std::to_string(code):field(rep,"state")+(ok?"":" (not ok)"));
++        if(ok&&(group||pending_||stopping_)){
++            const auto state=field(rep,"state");
++            if(!alive&&groupOff(state)){
++                captureGroup().confirmed(nowMs());
++                if(groupJournal(journal_,false))pending_=false;
++            }else if(alive&&state=="on")captureGroup().onReply(nowMs());
++            else if(alive&&group==1&&captureGroup().state(nowMs())==CaptureGroup::Phase::Starting&&
++                    (state=="no_game"||state=="setting_up"||state=="waiting"))captureGroup().awaitingGame(nowMs());
++            else if(alive&&state!="setting_up"&&state!="waiting")captureGroup().stop();
++        }
 +        // The HUD layer: what the console did with the word (its switch value in force), for the steps down.
 +        // Only a reply that was read counts; a beat that got none changes nothing there.
-+        if(alive&&code==200){
++        if(alive&&!probe&&code==200){
 +            const std::string v=field(rep,"value");const bool has=ok&&!v.empty()&&v.find_first_not_of("0123456789")==std::string::npos&&v.size()<=3;
 +            hudAsk().onReply(hudNowMs(),uint8_t(pieces),ok&&field(rep,"state")=="on",has,has?std::atoi(v.c_str()):0);
 +        }
@@ -4205,7 +4505,7 @@ index 0000000000000000000000000000000000000000..272decd1e59e2e4231058bf73370377f
 +            break;}
 +        listAt_=nowMs();
 +        std::string why;
-+        if(code!=200){why=(code==0?std::string("no reply"):"http "+std::to_string(code)+" "+rep.substr(0,120));for(auto& c:why)if(c=='\r'||c=='\n')c=' ';
++        if(code!=200){why=(code==0?std::string("no reply"):"http "+std::to_string(code));for(auto& c:why)if(c=='\r'||c=='\n')c=' ';
 +            why="the console's cheat list could not be read: "+why+" (read again every 5 s; nothing is switched before)";notOurs_=false;}
 +        else if(const int at=piecesListFind(rep,kPiecesEntryName);at>=0){
 +            notOurs_=false;
@@ -4241,13 +4541,14 @@ index 0000000000000000000000000000000000000000..272decd1e59e2e4231058bf73370377f
 +        const Switch was=switch_;switchAt_=listAt_=nowMs();
 +        if(ok){switch_=on?Switch::On:Switch::Off;switchWhy_.clear();
 +            if(switch_!=was)log_(std::string("pieces switch on the console (entry ")+std::to_string(entry_)+"): "+(on?"on (picks)":"off"));}
-+        else{switch_=Switch::Unknown;std::string why=code==0?std::string("no reply"):"http "+std::to_string(code)+" "+rep.substr(0,120);
++        else{switch_=Switch::Unknown;std::string why=code==0?std::string("no reply"):"http "+std::to_string(code);
 +            for(auto& c:why)if(c=='\r'||c=='\n')c=' ';
 +            why=std::string(on?"on":"off")+" refused: "+why+" (off is tried again every 5 s until it goes through; never on before)";
 +            if(why!=switchWhy_)log_("pieces switch "+why);
 +            switchWhy_=why;}
 +        return ok;
 +    }
++    std::wstring journal_;bool pending_=false,stopping_=false;
 +    bool byName_=true;int entry_=-1,loggedEntry_=-1;Switch switch_=Switch::Unknown;int64_t switchAt_=0,listAt_=0;std::string switchWhy_,confirmedToken_;bool softNoted_=false,notOurs_=false;
 +    LogFn log_;std::wstring host_,path_;INTERNET_PORT port_=0;bool enable_=false;std::string token_;HINTERNET session_=nullptr;int64_t t0_=0;
 +    uint64_t seq_=0;std::atomic<bool> gta_{false},beat_{false},on_{false};unsigned lastPieces_=0;
@@ -4876,7 +5177,7 @@ index 0000000000000000000000000000000000000000..39d459213dc4f044a8524e6e3eb92284
 +}  // namespace veyra::extguide
 diff --git a/include/veyra/pipeline/ExtGuideHudStage.h b/include/veyra/pipeline/ExtGuideHudStage.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..4ed2a8d000c135076023eb9d08567af900acf81a
+index 0000000000000000000000000000000000000000..82f9dd2272319ea2730ecb16f6feb68389e21163
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuideHudStage.h
 @@ -0,0 +1,249 @@
@@ -4934,7 +5235,7 @@ index 0000000000000000000000000000000000000000..4ed2a8d000c135076023eb9d08567af9
 +            reset();return false;};
 +        if(!device||!source[0]||!source[1])return fail("no output frames");
 +        if(w!=kHudW||h!=kHudH)return fail("the output is not 3840x2160");
-+        if(!hdr10||format!=DXGI_FORMAT_R10G10B10A2_UNORM)return fail("the output is not HDR10");
++        if(hdr10?format!=DXGI_FORMAT_R10G10B10A2_UNORM:format!=DXGI_FORMAT_R8G8B8A8_UNORM)return fail("the output needs HDR10 or SDR");
 +        if(generatedCount>kMaxGenerated)generatedCount=kMaxGenerated;
 +        device_=device;format_=format;
 +        hud_.r=pipeline::makeTexture(device,kHudW,kHudH,DXGI_FORMAT_R8G8B8A8_UNORM,false);hud_.s=D3D12_RESOURCE_STATE_COMMON;
@@ -5032,7 +5333,7 @@ index 0000000000000000000000000000000000000000..4ed2a8d000c135076023eb9d08567af9
 +        tracker.queueUavAccess(list,frames_[slot]);
 +        tracker.flushBarriers(list);
 +        float c[kConstants];constants(c,true);
-+        if(both_&&toward>0.0f&&toward<1.0f&&hudBlend().load(std::memory_order_relaxed)){c[2]=std::bit_cast<float>(uint32_t(3u));c[5]=toward;++blended_;}
++        if(both_&&toward>0.0f&&toward<1.0f&&hudBlend().load(std::memory_order_relaxed)){c[2]=std::bit_cast<float>(std::bit_cast<uint32_t>(c[2])|2u);c[5]=toward;++blended_;}
 +        generated_.bind(list,c,pipeline::gpuHandleOf(generated_,slot*3).ptr,pipeline::gpuHandleOf(generated_,slot*3+2).ptr);
 +        list->Dispatch((kHudW+15)/16,(kHudH+15)/16,1);
 +    }
@@ -5059,7 +5360,7 @@ index 0000000000000000000000000000000000000000..4ed2a8d000c135076023eb9d08567af9
 +    }
 +    // c[2] Flags: bit 0 lay the HUD over (real frames), bit 1 blend the layer before in (generated frames; c[5] the weight).
 +    void constants(float* c,bool lay)const{
-+        c[0]=std::bit_cast<float>(uint32_t(kHudW));c[1]=std::bit_cast<float>(uint32_t(kHudH));c[2]=std::bit_cast<float>(uint32_t(lay?1u:0u));
++        c[0]=std::bit_cast<float>(uint32_t(kHudW));c[1]=std::bit_cast<float>(uint32_t(kHudH));c[2]=std::bit_cast<float>(uint32_t((lay?1u:0u)|(format_==DXGI_FORMAT_R8G8B8A8_UNORM?4u:0u)));
 +        c[3]=float(now_.exponent)*(1.0f/10000.0f);c[4]=float(now_.white);c[5]=c[6]=c[7]=0;
 +    }
 +    bool makeUpload(Up& u,uint64_t bytes){
@@ -5131,10 +5432,10 @@ index 0000000000000000000000000000000000000000..4ed2a8d000c135076023eb9d08567af9
 +}  // namespace veyra::extguide
 diff --git a/include/veyra/pipeline/ExtGuidePieces.h b/include/veyra/pipeline/ExtGuidePieces.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..a2970db33337da983c7b8d276bf3e8461c9b4c1c
+index 0000000000000000000000000000000000000000..1c06eb59b4bfc722dab96eddae39811141084ae2
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuidePieces.h
-@@ -0,0 +1,875 @@
+@@ -0,0 +1,876 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +#pragma once
@@ -5290,6 +5591,7 @@ index 0000000000000000000000000000000000000000..a2970db33337da983c7b8d276bf3e846
 +// Two picks per game frame: the wish 4 (extguide.ini pieces=4) sends the word 7, or 8 with the colour of the mean, only
 +// while the stage's two-pick passes are made (piecesTwoFlag, set and cleared by the stage with piecesStageFlag). Without
 +// them the wish 4 asks for single picks (2 or 5), so the console never sends a layout this PC cannot rebuild.
++inline std::atomic<bool>& wideCapture(){static std::atomic<bool> f{false};return f;}
 +inline std::atomic<bool>& piecesTwoFlag(){static std::atomic<bool> f{false};return f;}
 +inline uint8_t piecesBeatWord(){
 +    uint8_t w=piecesStageFlag().load(std::memory_order_relaxed)?piecesWish().load(std::memory_order_relaxed):uint8_t(0);
@@ -5467,10 +5769,10 @@ index 0000000000000000000000000000000000000000..a2970db33337da983c7b8d276bf3e846
 +        pending_={};pending_.on=haveLast_&&lastOn_;pending_.table=lastTable_;pending_.counter=counter;pending_.noTrust=true;
 +        armed_=true;haveBase_=false;
 +    }
-+    void onGroup(uint8_t counter,uint8_t mode,bool dim){
++    void onGroup(uint8_t counter,uint8_t mode,bool dim,bool singleA=false){
 +        endWait();
 +        pending_={};pending_.on=mode>=1&&mode<=3;pending_.table=mode==2?uint8_t(2):uint8_t(1);pending_.counter=counter;pending_.noTrust=dim;
-+        pendingTwo_=groups_=mode==3;armed_=true;haveBase_=false;
++        pendingTwo_=mode==3;groups_=pendingTwo_||(singleA&&mode==1);armed_=true;haveBase_=false;
 +    }
 +    // Pick picture A's brightness, right after onPicture returned it marked `wait`: kept for the game frame B completes.
 +    void setFirst(std::shared_ptr<const std::vector<uint16_t>> a){if(waitB_)first_=std::move(a);}
@@ -5511,7 +5813,7 @@ index 0000000000000000000000000000000000000000..a2970db33337da983c7b8d276bf3e846
 +        if(!pending_.on){pendingTwo_=false;current_={};haveLast_=true;lastOn_=false;return {};}
 +        PiecesFrame f;f.on=true;f.table=pending_.table;f.counter=pending_.counter;f.phase=uint8_t(f.counter&3u);
 +        std::memcpy(f.w,piecesWeights(f.table,f.phase),4);
-+        if(pendingTwo_)piecesPickWeights(piecesPickA(f.counter),f.w);
++        if(pendingTwo_||groups_)piecesPickWeights(piecesPickA(f.counter),f.w);
 +        f.restart=!(haveLast_&&lastOn_&&lastTable_==f.table&&uint8_t(f.counter-lastCounter_)==1);
 +        f.noTrust=pending_.noTrust;
 +        haveLast_=true;lastOn_=true;lastTable_=f.table;lastCounter_=f.counter;current_=f;
@@ -6290,10 +6592,10 @@ index 0000000000000000000000000000000000000000..de0d1a381a380322af816abb60def9aa
 +}
 diff --git a/include/veyra/pipeline/ExtGuidePiecesStage.h b/include/veyra/pipeline/ExtGuidePiecesStage.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..b9e34ca126bc46abb3c2620442ab4449726d1aea
+index 0000000000000000000000000000000000000000..5e1744ec9a401c5e73fc8db875c294f11aacf96c
 --- /dev/null
 +++ b/include/veyra/pipeline/ExtGuidePiecesStage.h
-@@ -0,0 +1,912 @@
+@@ -0,0 +1,921 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +#pragma once
@@ -6490,10 +6792,10 @@ index 0000000000000000000000000000000000000000..b9e34ca126bc46abb3c2620442ab4449
 +        if(!device||!luma||!work||!srcW||!srcH)return fail("no source or work picture");
 +        if(workW!=srcW*2||workH!=srcH*2)return fail("the work picture is not twice the source picture");
 +        if(luma->GetDesc().Format!=DXGI_FORMAT_R16_UNORM||work->GetDesc().Format!=DXGI_FORMAT_R16G16B16A16_FLOAT)return fail("the capture is not 10-bit or the work picture is not HDR");
-+        device_=device;bw_=srcW;bh_=srcH;work_=work;gw_=srcW/2;gh_=srcH/2;tw_=(srcW+15)/16;th_=(srcH+15)/16;
++        wide_=wideCapture().load(std::memory_order_relaxed);device_=device;bw_=srcW;bh_=srcH;work_=work;gw_=srcW/2;gh_=srcH/2;tw_=(srcW+15)/16;th_=(srcH+15)/16;
 +        // The last eight arrivals: one texture of eight slices, so no view changes from picture to picture.
 +        {D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_DEFAULT;D3D12_RESOURCE_DESC td{};td.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-+         td.Width=srcW;td.Height=srcH;td.DepthOrArraySize=UINT16(kArrivals);td.MipLevels=1;td.Format=DXGI_FORMAT_R16_UNORM;td.SampleDesc.Count=1;
++         td.Width=srcW;td.Height=srcH;td.DepthOrArraySize=UINT16(kArrivals+unsigned(wide_));td.MipLevels=1;td.Format=DXGI_FORMAT_R16_UNORM;td.SampleDesc.Count=1;
 +         if(FAILED(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&td,D3D12_RESOURCE_STATE_COMMON,nullptr,IID_PPV_ARGS(&arr_.r))))return fail("arrival ring");}
 +        const auto make=[&](Tex& t,uint32_t w,uint32_t h,DXGI_FORMAT f,bool uav){t.r=pipeline::makeTexture(device,w,h,f,uav);t.s=D3D12_RESOURCE_STATE_COMMON;return bool(t.r);};
 +        if(!make(hist_[0],workW,workH,DXGI_FORMAT_R16_UNORM,true)||!make(hist_[1],workW,workH,DXGI_FORMAT_R16_UNORM,true)||
@@ -6529,7 +6831,7 @@ index 0000000000000000000000000000000000000000..b9e34ca126bc46abb3c2620442ab4449
 +            pass(grainTilePass_,"ExtGuidePiecesGrainTiles.dxil",1,1)&&
 +            pass(grainReducePass_,"ExtGuidePiecesGrainReduce.dxil",1,1);
 +        D3D12_SHADER_RESOURCE_VIEW_DESC ring{};ring.Format=DXGI_FORMAT_R16_UNORM;ring.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
-+        ring.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;ring.Texture2DArray.MipLevels=1;ring.Texture2DArray.ArraySize=kArrivals;
++        ring.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;ring.Texture2DArray.MipLevels=1;ring.Texture2DArray.ArraySize=kArrivals+unsigned(wide_);
 +        const auto srv=[&](pipeline::ComputePass& p,UINT slot,ID3D12Resource* r){stager_.stageSrv(r,r==arr_.r.Get()?&ring:nullptr,p.heap.Get(),slot);};
 +        const auto uav=[&](pipeline::ComputePass& p,UINT slot,const Tex& t){pipeline::makeUav(device,t.r.Get(),t.r->GetDesc().Format,pipeline::cpuHandleOf(p,slot));};
 +        srv(missPass_,0,arr_.r.Get());srv(missPass_,1,hist_[0].r.Get());srv(missPass_,2,motion_.r.Get());uav(missPass_,3,miss_);uav(missPass_,4,moved_);
@@ -6674,6 +6976,13 @@ index 0000000000000000000000000000000000000000..b9e34ca126bc46abb3c2620442ab4449
 +            {D3D12_TEXTURE_COPY_LOCATION dst{},src{};dst.pResource=arr_.r.Get();dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;dst.SubresourceIndex=cur_;
 +             src.pResource=luma;src.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;src.SubresourceIndex=0;list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);}
 +            barrier(list,luma,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
++            const bool partner=wide_&&twoReady_&&!f.two&&f.first&&f.first->size()==size_t(bw_)*bh_&&!f.noTrust&&!noTrust;
++            if(partner)
++            {auto& u=upFirst_[upFirstNext_++%kUpRing];const uint16_t* a=f.first->data();
++             for(uint32_t y=0;y<bh_;++y)std::memcpy(u.ptr+fpFirst_.Offset+size_t(y)*fpFirst_.Footprint.RowPitch,a+size_t(y)*bw_,size_t(bw_)*2);
++             to(list,arr_,D3D12_RESOURCE_STATE_COPY_DEST);
++             D3D12_TEXTURE_COPY_LOCATION dst{},src{};src.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;src.pResource=u.buf.Get();src.PlacedFootprint=fpFirst_;
++             dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;dst.pResource=arr_.r.Get();dst.SubresourceIndex=kArrivals;list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);}
 +            const bool motion=g&&g->w==gw_&&g->h==gh_&&g->mv.size()==size_t(gw_)*gh_&&g->inW&&uploadMotion(list,*g);
 +            if(g&&!motion&&!gridReported_){gridReported_=true;veyra::log::warn("extguide",
 +                std::format("4K in pieces: motion grid {}x{} is not the {}x{} this stage was made for; such pictures get trust 0",g->w,g->h,gw_,gh_));}
@@ -6704,6 +7013,7 @@ index 0000000000000000000000000000000000000000..b9e34ca126bc46abb3c2620442ab4449
 +            if(hold&&holdRun_>4)p.flags|=kHoldSeen;   // every pixel has had a pick in this run: the release by surface may compare
 +            if(hold&&tuning.holdFast)p.flags|=kHoldFast;
 +            if(hold&&holdRun_>(tuning.holdFast?std::min(tuning.holdAfter,tuning.holdAfterFast):tuning.holdAfter)&&!(p.flags&kNoTrust))p.flags|=kHoldShown;
++            if(partner)p.flags|=131072u;
 +            params_=p;table_=f.table;
 +            const UINT bx=(bw_+7)/8,by=(bh_+7)/8;
 +            // 1 Miss
@@ -6889,7 +7199,7 @@ index 0000000000000000000000000000000000000000..b9e34ca126bc46abb3c2620442ab4449
 +        if(!pass(missPass2_,"ExtGuidePiecesMiss2.dxil",3,3)||!pass(pickPass2_,"ExtGuidePiecesPick2.dxil",2,2)||!pass(trendPass2_,"ExtGuidePiecesTrend2.dxil",2,1)||
 +           !pass(buildPass2_,"ExtGuidePiecesBuild2.dxil",8,3)||!pass(composePass2_,"ExtGuidePiecesCompose2.dxil",6,2,14)||!pass(holdPass2_,"ExtGuidePiecesHold2.dxil",2,2,8))return fail("shaders");
 +        D3D12_SHADER_RESOURCE_VIEW_DESC ring{};ring.Format=DXGI_FORMAT_R16_UNORM;ring.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
-+        ring.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;ring.Texture2DArray.MipLevels=1;ring.Texture2DArray.ArraySize=kArrivals;
++        ring.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;ring.Texture2DArray.MipLevels=1;ring.Texture2DArray.ArraySize=kArrivals+unsigned(wide_);
 +        const auto srv=[&](pipeline::ComputePass& p,UINT slot,ID3D12Resource* r){stager_.stageSrv(r,r==arr_.r.Get()?&ring:nullptr,p.heap.Get(),slot);};
 +        const auto uav=[&](pipeline::ComputePass& p,UINT slot,const Tex& t){pipeline::makeUav(device_,t.r.Get(),t.r->GetDesc().Format,pipeline::cpuHandleOf(p,slot));};
 +        srv(missPass2_,0,arr_.r.Get());srv(missPass2_,1,hist_[0].r.Get());srv(missPass2_,2,motion_.r.Get());uav(missPass2_,3,miss_);uav(missPass2_,4,moved_);uav(missPass2_,5,missB_);
@@ -6929,7 +7239,7 @@ index 0000000000000000000000000000000000000000..b9e34ca126bc46abb3c2620442ab4449
 +        std::vector<uint8_t> cs;
 +        if(!plainPass2_.loadShader("ExtGuidePiecesPlain2.dxil",cs)||!plainPass2_.create(device_,cs,14,6,2,kConstantsTwo))return fail("shader");
 +        D3D12_SHADER_RESOURCE_VIEW_DESC ring{};ring.Format=DXGI_FORMAT_R16_UNORM;ring.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
-+        ring.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;ring.Texture2DArray.MipLevels=1;ring.Texture2DArray.ArraySize=kArrivals;
++        ring.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;ring.Texture2DArray.MipLevels=1;ring.Texture2DArray.ArraySize=kArrivals+unsigned(wide_);
 +        const auto srv=[&](UINT slot,ID3D12Resource* r){stager_.stageSrv(r,r==arr_.r.Get()?&ring:nullptr,plainPass2_.heap.Get(),slot);};
 +        for(UINT k=0;k<2;++k){   // k: which texture holds the newest held picks, as for Compose
 +            srv(6*k,input);srv(6*k+1,hist_[1].r.Get());srv(6*k+2,trust_.r.Get());srv(6*k+3,arr_.r.Get());srv(6*k+4,hold_[k].r.Get());srv(6*k+5,still_.r.Get());
@@ -7193,6 +7503,7 @@ index 0000000000000000000000000000000000000000..b9e34ca126bc46abb3c2620442ab4449
 +    uint32_t cur_=0,count_=0;
 +    bool lastRestart_=false;   // the picture rebuild() took last started the history again (read by the grain guard)
 +    bool ready_=false,failed_=false,live_=false,composePending_=false,historyValid_=false,gridReported_=false;
++    bool wide_=false; // optional ninth slice, never part of the history ring
 +    bool ahead_=false;   // made at the graph's set-up (prepare), not announced yet: ready_ is false until the first use
 +    // Two pick pictures per game frame: the two-pick builds of the passes, pick B's misses (miss_ and pick_ are pick A's),
 +    // the upload buffers of pick picture A with their footprint. twoReady_: all of it is made; twoFailed_: it could not
@@ -8942,6 +9253,39 @@ index 0000000000000000000000000000000000000000..185a06a1d2c35482e07c7e0c0aeb3b31
 +    D3D12_RESOURCE_STATES decodedState_=D3D12_RESOURCE_STATE_COMMON;
 +};
 +}
+diff --git a/include/veyra/pipeline/ExtGuideSetup.h b/include/veyra/pipeline/ExtGuideSetup.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..7615f120518e1694e03183d3cec35a71a3b45709
+--- /dev/null
++++ b/include/veyra/pipeline/ExtGuideSetup.h
+@@ -0,0 +1,27 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// SPDX-FileCopyrightText: Copyright 2026 OmarB97
++#pragma once
++#include <cmath>
++namespace veyra::extguide {
++inline bool matchesCapture(int group,unsigned w,unsigned h,double fps,bool pqP010){
++    if(group<1||group>4||!pqP010)return false;
++    const double hz=group<=2?120.:60.;
++    return w==(group==4?2560u:1920u)&&h==(group==4?1440u:1080u)&&
++        (std::abs(fps-hz)<0.02||std::abs(fps-hz*1000./1001.)<0.02);
++}
++struct GuidePlan {
++    int group=0,hz=0,multiplier=0;
++    const char* folder="";
++};
++inline GuidePlan guidePlan(bool pro,bool unlocker,bool preferThirty,bool fast,bool wide,bool basic,double screen,int maxFactor){
++    if(screen<59||!std::isfinite(screen)||maxFactor<2)return {};
++    const bool can120=screen>=119;
++    if(pro&&unlocker&&!preferThirty&&fast&&can120&&maxFactor>=3)return {1,120,3,"120hz"};
++    const bool four=can120&&maxFactor>=4;
++    const int hz=four?120:60,m=four?4:2;
++    if(unlocker&&fast)return {2,hz,m,"1080p120-30"};
++    if(wide)return {4,hz,m,"1440p60-30"};
++    if(basic)return {3,hz,m,"1080p60-30"};
++    return {};
++}
++}
 diff --git a/include/veyra/pipeline/ExtGuideThin.h b/include/veyra/pipeline/ExtGuideThin.h
 new file mode 100644
 index 0000000000000000000000000000000000000000..5e407bfea4642418c55b69ddd9ef2adcaba7b0cb
@@ -10546,10 +10890,24 @@ index 59e4cd2ec21b978a0e5b1d5700f0301e145e820d..9d35f873a6489cd9b107600e22c4820a
      IAudioClient* client_ = nullptr;
      IAudioRenderClient* render_ = nullptr;
 diff --git a/include/veyra/ui/QmlPlayerBridge.h b/include/veyra/ui/QmlPlayerBridge.h
-index b13da9d63bf511bd77b605f85004324d91fa1a2b..c9d525e4786e870a06e32ca7b1cbea6897dbbbe2 100644
+index b13da9d63bf511bd77b605f85004324d91fa1a2b..71a53d992b70dc8f080b8c764295dad9aae39874 100644
 --- a/include/veyra/ui/QmlPlayerBridge.h
 +++ b/include/veyra/ui/QmlPlayerBridge.h
-@@ -1057,6 +1057,10 @@ public:
+@@ -953,6 +953,13 @@ public:
+     // monitor Veyra is on. game: 0 unknown, 1 stable 60 fps, 2 stable 30, 3 30 with drops.
+     // Returns {ready, busy, deviceCount, tier, tierLabel, display{width,height,refreshHz,hdr,hdrKnown,label}, plans[...]}.
+     Q_INVOKABLE QVariantMap captureAutoAdapt(int game) const;
++    Q_INVOKABLE QVariantMap guidedSetup(int console, bool unlocker, double refresh, int preferred) const;
++    Q_INVOKABLE QString applyGuidedProfile(int group);
++    Q_PROPERTY(QString guidedWarning READ guidedWarning NOTIFY perfChanged)
++    QString guidedWarning() const;
++    Q_PROPERTY(bool guidedStopping READ guidedStopping NOTIFY perfChanged)
++    bool guidedStopping() const;
++    Q_INVOKABLE void showAfterGameClosed();
+     // Writes the plan's format, colour (range back to automatic) and content rate in one go.
+     Q_INVOKABLE bool applyCaptureAutoAdapt(const QString& key, int colorSpace, int contentRate);
+     Q_INVOKABLE bool setScreenOption(const QString& key, const QVariant& value);
+@@ -1057,6 +1064,10 @@ public:
      Q_INVOKABLE QVariantList fullscreenDisplays() const;
      Q_INVOKABLE QString fullscreenDisplayId(QObject* window) const;
      Q_INVOKABLE bool placeFullscreenWindow(QObject* window, const QString& display, const QRect& restoreGeometry) const;
@@ -10560,8 +10918,104 @@ index b13da9d63bf511bd77b605f85004324d91fa1a2b..c9d525e4786e870a06e32ca7b1cbea68
      Q_INVOKABLE QRect launchScreenAvailable() const;
      QString screenshotDirectory() const;
      QString hdrScreenshotMode() const;
+diff --git a/qml/Veyra/CaptureSourceDialog.qml b/qml/Veyra/CaptureSourceDialog.qml
+index 342e1ecceae5bd3d1ed66c94d604c19f1438e608..4603ecf95ac520daaa0ec75b57c75a8df4a0bbb0 100644
+--- a/qml/Veyra/CaptureSourceDialog.qml
++++ b/qml/Veyra/CaptureSourceDialog.qml
+@@ -84,6 +84,91 @@ DialogLayer {
+             onClicked: captureDialog.guideRequested()
+         }
+     }
++    property bool guidedOpen: false
++    property int guidedConsole: 0
++    property bool useUnlocker: false
++    property int guidedInput: 0
++    property var guidedResult: ({})
++    property string guidedStatus: ""
++    function checkGuided() {
++        guidedStatus = ""
++        guidedResult = veyra.guidedSetup(guidedConsole, useUnlocker, Screen.refreshRate, guidedInput)
++    }
++    VButton {
++        text: "Guided Frame Gen"
++        enabled: !captureDialog.onboardingActive && !veyra.captureQueryBusy
++        onClicked: { captureDialog.guidedOpen = !captureDialog.guidedOpen; if (captureDialog.guidedOpen) captureDialog.checkGuided() }
++    }
++    DialogGroup {
++        visible: captureDialog.guidedOpen
++        VRow {
++            label: "Console"
++            VSelect {
++                implicitWidth: 200
++                options: [{id:"0",label:"PS5"}, {id:"1",label:"PS5 Pro"}, {id:"2",label:"PS5 Pro · 30 fps"}]
++                value: options[captureDialog.guidedConsole].label
++                onPicked: id => { captureDialog.guidedConsole = Number(id); captureDialog.checkGuided() }
++            }
++        }
++        VRow {
++            label: "120 Hz unlocker"
++            hint: "Use only with the game's own frame generation off."
++            VSelect {
++                implicitWidth: 130
++                value: captureDialog.useUnlocker ? "Enabled" : "Off"
++                options: [{id:"0",label:"Off"}, {id:"1",label:"Enabled"}]
++                onPicked: id => { captureDialog.useUnlocker = id === "1"; captureDialog.checkGuided() }
++            }
++        }
++        VRow {
++            label: "Capture size"
++            hint: "For the first PS5 check, use 1080p at 60 Hz."
++            VSelect {
++                implicitWidth: 200
++                options: [{id:"0",label:"Automatic"}, {id:"3",label:"1080p · 60 Hz"},
++                          {id:"4",label:"1440p · 60 Hz"}, {id:"2",label:"1080p · 120 Hz"}]
++                value: captureDialog.labelOf(options, String(captureDialog.guidedInput), "Automatic")
++                onPicked: id => { captureDialog.guidedInput = Number(id); captureDialog.checkGuided() }
++            }
++        }
++        DialogNote {
++            text: (captureDialog.guidedResult.text || "") + (captureDialog.guidedResult.group ?
++                "\nCurrent screen   " + Screen.width + " × " + Screen.height + " at " + Screen.refreshRate.toFixed(2) + " Hz" : "")
++        }
++        VRow {
++            label: "Capture profile"
++            hint: "Saves a backup first. The helper checks the installed file when capture starts."
++            VButton {
++                text: "Apply"
++                enabled: !captureDialog.live && !veyra.captureQueryBusy && !!captureDialog.guidedResult.group
++                onClicked: {
++                    const plan = captureDialog.guidedResult
++                    captureDialog.checkGuided()
++                    if (plan.key !== captureDialog.guidedResult.key || plan.group !== captureDialog.guidedResult.group ||
++                        plan.factor !== captureDialog.guidedResult.factor) { captureDialog.guidedStatus = "Setup changed. Review the new settings."; return }
++                    const error = veyra.applyGuidedProfile(plan.group)
++                    if (error) { captureDialog.guidedStatus = error; return }
++                    veyra.captureFormatKey = plan.key
++                    veyra.captureRequestedFps = 0
++                    veyra.captureFlipVertical = false
++                    veyra.captureColorSpace = 1
++                    veyra.captureColorRange = 1
++                    veyra.fgBackendName = "dlss"
++                    veyra.srTargetFollowDisplay = false
++                    veyra.srTargetIndex = 2
++                    veyra.srEnabled = true
++                    veyra.fgEnabled = true
++                    veyra.fgMultiplier = plan.factor
++                    veyra.fgAntiFlicker = true
++                    const ready = veyra.srEnabled && veyra.srTargetIndex === 2 && veyra.fgEnabled &&
++                        veyra.fgBackendName === "dlss" && veyra.fgMultiplier === plan.factor && veyra.captureFormatKey === plan.key
++                    captureDialog.guidedStatus = ready ? "Profile saved. Check the console file and display rate before connecting." :
++                        "Profile saved. Check the capture mode and add or enable 4K AI Super Resolution and DLSS Frame Generation before connecting."
++                }
++            }
++        }
++        DialogNote { visible: text.length > 0; text: captureDialog.guidedStatus }
++    }
+     CaptureAutoAdaptPanel {
+         id: autoAdapt
+         Layout.bottomMargin: 4
 diff --git a/qml/Veyra/Main.qml b/qml/Veyra/Main.qml
-index 37898b37966201fef11ae700c8f02f75b948533f..947496eaa6a2b60a6bc5cf284202180c9a553693 100644
+index 37898b37966201fef11ae700c8f02f75b948533f..57e1e9f92893b9e33626b3f73ba6a30505754fa5 100644
 --- a/qml/Veyra/Main.qml
 +++ b/qml/Veyra/Main.qml
 @@ -716,19 +716,116 @@ Window {
@@ -10769,16 +11223,47 @@ index 37898b37966201fef11ae700c8f02f75b948533f..947496eaa6a2b60a6bc5cf284202180c
              toast.message = message
              toast.isError = error
              toast.isWarning = warning
-@@ -1547,7 +1674,7 @@ Window {
-         readonly property string warningText: veyra.backendWarning || ""
+@@ -1544,10 +1671,13 @@ Window {
+         objectName: "videoCover"
+         property real coverRadius: 10
+         property string dismissedText: ""
+-        readonly property string warningText: veyra.backendWarning || ""
++        property bool confirmClosed: false
++        readonly property bool stopping: veyra.guidedStopping
++        onStoppingChanged: confirmClosed = false
++        readonly property string warningText: confirmClosed ? "Close GTA VI first. Showing a live data signal can cause dangerous flashing." : veyra.guidedWarning || veyra.backendWarning || ""
          onWarningTextChanged: if (warningText !== dismissedText) dismissedText = ""
          z: 32
 -        visible: warningText.length > 0 && warningText !== dismissedText && !root.fullscreen && dialogs.dialog === ""
-+        visible: warningText.length > 0 && warningText !== dismissedText && !root.hidePlaybackBanners && dialogs.dialog === ""
++        visible: warningText.length > 0 && (stopping || (warningText !== dismissedText && !root.hidePlaybackBanners)) && dialogs.dialog === ""
          anchors.horizontalCenter: parent.horizontalCenter
          anchors.top: parent.top
          anchors.topMargin: 14 + root.topChromeInset
-@@ -1587,7 +1714,7 @@ Window {
+@@ -1574,10 +1704,22 @@ Window {
+                 elide: Text.ElideRight
+             }
+             VButton {
++                visible: backendWarningBanner.stopping
++                text: backendWarningBanner.confirmClosed ? "GTA VI is closed" : "Restore picture"
++                onClicked: {
++                    if (backendWarningBanner.confirmClosed) veyra.showAfterGameClosed()
++                    else backendWarningBanner.confirmClosed = true
++                }
++            }
++            VButton {
++                visible: !backendWarningBanner.stopping || backendWarningBanner.confirmClosed
+                 objectName: "backend-warning-dismiss"
+                 icon: true; ghost: true; iconName: "x"; tip: qsTr("知道了")
+                 implicitWidth: 24; implicitHeight: 24
+-                onClicked: backendWarningBanner.dismissedText = backendWarningBanner.warningText
++                onClicked: {
++                    if (backendWarningBanner.stopping) backendWarningBanner.confirmClosed = false
++                    else backendWarningBanner.dismissedText = backendWarningBanner.warningText
++                }
+             }
+         }
+     }
+@@ -1587,7 +1729,7 @@ Window {
          objectName: "videoCover"
          property real coverRadius: 9
          z: 32
@@ -10787,7 +11272,7 @@ index 37898b37966201fef11ae700c8f02f75b948533f..947496eaa6a2b60a6bc5cf284202180c
          anchors.left: parent.left
          anchors.top: parent.top
          anchors.leftMargin: 16
-@@ -1615,8 +1742,7 @@ Window {
+@@ -1615,8 +1757,7 @@ Window {
      // 性能诊断 (设置 → 性能 / 关于): the dialog, a timer pill while it records, and
      // Ctrl+Alt+M to mark a stutter. The pill is a video cover: over a fullscreen
      // picture its hole forces system composition, so the recording would measure
@@ -10797,7 +11282,7 @@ index 37898b37966201fef11ae700c8f02f75b948533f..947496eaa6a2b60a6bc5cf284202180c
      PerfDiagnosticsDialog { id: perfDialog }
      Rectangle {
          id: perfPill
-@@ -1625,9 +1751,8 @@ Window {
+@@ -1625,9 +1766,8 @@ Window {
          readonly property var diag: veyra.perfDiagnostics
          readonly property bool recording: diag && diag.state === "recording"
          readonly property bool finished: diag && (diag.state === "analyzing" || diag.state === "done")
@@ -10808,7 +11293,7 @@ index 37898b37966201fef11ae700c8f02f75b948533f..947496eaa6a2b60a6bc5cf284202180c
          anchors.right: parent.right
          anchors.top: parent.top
          anchors.topMargin: 10
-@@ -1895,6 +2020,7 @@ Window {
+@@ -1895,6 +2035,7 @@ Window {
          function onPageChanged() { if (introLoader.item && root.page !== "home") introLoader.item.dismiss() }
      }
      Component.onCompleted: {
@@ -11225,10 +11710,10 @@ index 0000000000000000000000000000000000000000..a3be52f3200659086b505ce2bd46c624
 +}
 diff --git a/shaders/ExtGuideHudLay.hlsl b/shaders/ExtGuideHudLay.hlsl
 new file mode 100644
-index 0000000000000000000000000000000000000000..2e1fccd40d9d114e8261e7d32cfb119f36f61cb9
+index 0000000000000000000000000000000000000000..13481ce8f0c3e21d68eaf135bfa97347c2a6bb9e
 --- /dev/null
 +++ b/shaders/ExtGuideHudLay.hlsl
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,49 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +// ext-guide, the HUD layer: the kept HUD picture laid over an output frame, last (ExtGuideHudStage.h). The frames are
@@ -11275,14 +11760,15 @@ index 0000000000000000000000000000000000000000..2e1fccd40d9d114e8261e7d32cfb119f
 +    const float4 picture = Source.Load(int3(id.xy, 0));
 +    if ((Flags & 1u) == 0u || hud.a == 0.0f) { Target[id.xy] = picture; return; }
 +#endif
-+    Target[id.xy] = float4(HudRule1(picture.rgb, hud, Exponent, White), picture.a);
++    Target[id.xy] = float4((Flags & 4u) != 0u ? HudRuleSdr(picture.rgb, hud, Exponent) :
++                              HudRule1(picture.rgb, hud, Exponent, White), picture.a);
 +}
 diff --git a/shaders/ExtGuideHudRule.hlsli b/shaders/ExtGuideHudRule.hlsli
 new file mode 100644
-index 0000000000000000000000000000000000000000..e20ba9431b19c1e4856ad0061f40e2b835cebf28
+index 0000000000000000000000000000000000000000..36eb34a5758927e4256442c74c96e0a21dd5b028
 --- /dev/null
 +++ b/shaders/ExtGuideHudRule.hlsli
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,47 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +// ext-guide, the HUD layer: rule 1, the way the game lays its HUD over the scene (include/veyra/pipeline/ExtGuideHud.h;
@@ -11313,12 +11799,29 @@ index 0000000000000000000000000000000000000000..e20ba9431b19c1e4856ad0061f40e2b8
 +    finished.b = HudPqOfNits(HudNitsOfPq(picture.b) * through + white * (0.0164f * r + 0.0880f * g + 0.8956f * b) + kHudFloorNits);
 +    return finished;
 +}
++
++// The scene is already mapped to SDR. The HUD is authored in BT.709 with premultiplied
++// components. Apply the game's coverage exponent in linear light, with SDR white at 1.
++float HudSdrChannel(float picture, float channel, float through) {
++    const float p = picture <= 0.04045f ? picture / 12.92f : pow((picture + 0.055f) / 1.055f, 2.4f);
++    const float x = min(1.0f, p * through + pow(max(channel, 0.0f), 2.2f));
++    return x <= 0.0031308f ? 12.92f * x : 1.055f * pow(x, 1.0f / 2.4f) - 0.055f;
++}
++float3 HudRuleSdr(float3 picture, float4 hud, float exponent) {
++    if (hud.a == 0.0f) return picture;
++    const float through = 1.0f - pow(hud.a, exponent);
++    float3 outColor;
++    outColor.r = HudSdrChannel(picture.r, hud.r, through);
++    outColor.g = HudSdrChannel(picture.g, hud.g, through);
++    outColor.b = HudSdrChannel(picture.b, hud.b, through);
++    return outColor;
++}
 diff --git a/shaders/ExtGuidePieces.hlsl b/shaders/ExtGuidePieces.hlsl
 new file mode 100644
-index 0000000000000000000000000000000000000000..a8f7e31137c026c4292fb8774ec2b7854f1d2d03
+index 0000000000000000000000000000000000000000..987fe3c4ccaa477cc8d9ecd3f6a09cfa31e4990d
 --- /dev/null
 +++ b/shaders/ExtGuidePieces.hlsl
-@@ -0,0 +1,835 @@
+@@ -0,0 +1,846 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +// ext-guide (pieces): the game's 4K picture arrives in pieces and is rebuilt here. Each 1080p game picture ("arrival")
@@ -11939,6 +12442,17 @@ index 0000000000000000000000000000000000000000..a8f7e31137c026c4292fb8774ec2b785
 +        }
 +    }
 +    const float c = trust.x;
++#ifndef PIECES_TWO
++    // Extra luma in the margins of the 1440p carrier. The ninth slice is only
++    // valid for this frame and only in the central 840 block rows.
++    if ((Flags & 131072u) != 0u && b.y >= 120 && b.y < 960 &&
++        uint((p.x & 1) | ((p.y & 1) << 1)) == 3u - PickIndex) {
++        const float measured = Arr[int3(b, 8)] * K;
++        Result[p] = float4(s.rgb + (HdrDecodePq(coded + (measured - own) / LumaScale) - HdrDecodePq(coded)), s.a);
++        HistOut[p] = saturate(measured / K);
++        return;
++    }
++#endif
 +#ifdef PIECES_TWO
 +    // Flag 65536: a block that is not fully trusted and does not stand (trust.y) shows the checkerboard: what arrived, and
 +    // between it the fill; with some trust the rebuilt picture is mixed in as below. That is the history too.
@@ -13671,6 +14185,21 @@ index 0000000000000000000000000000000000000000..e8f7851eaa489659236a2b925af154c4
 +    }
 +    outFloor[id.xy] = lowest;
 +}
+diff --git a/shaders/ScaleBlit.hlsl b/shaders/ScaleBlit.hlsl
+index 41f6884a0bb5fdd2cbdfdcf4386761471d2d9eea..f07a0e063c99200901a82e916548b2e2cb984bab 100644
+--- a/shaders/ScaleBlit.hlsl
++++ b/shaders/ScaleBlit.hlsl
+@@ -5,2 +5,3 @@
+ #include "HdrColor.hlsli"
++#include "HdrToSdr.hlsli"
+ Texture2D<float4> sourceTex : register(t0);
+@@ -53,3 +54,5 @@ void main(uint3 globalId : SV_DispatchThreadID)
+     }
+-    if (encodeSrgb > 2.5) { value.rgb = HdrProxy(value.rgb); }
++    // Values above 4 encode the source peak in nits. Convert exactly once, after reconstruction.
++    if (encodeSrgb > 4.0) value.rgb = HdrToSdr(value.rgb * 80.0, encodeSrgb - 4.0, 203.0);
++    else if (encodeSrgb > 2.5) { value.rgb = HdrProxy(value.rgb); }
+     // The dither runs in the *coded* domain, so it must be applied after the
 diff --git a/shaders/YuvToLinearRgb.hlsl b/shaders/YuvToLinearRgb.hlsl
 index a610227ce5c12f3ec35618223da4798d286c940c..3eecb3bc08cc76c5b57f698d64f5c62ff3496615 100644
 --- a/shaders/YuvToLinearRgb.hlsl
@@ -13684,7 +14213,7 @@ index a610227ce5c12f3ec35618223da4798d286c940c..3eecb3bc08cc76c5b57f698d64f5c62f
      // Chroma sample origin in luma pixel-center coordinates. Respect MPEG
      // left, JPEG center and vertical top/bottom placement; no luma filtering.
 diff --git a/src/engine/EngineController.cpp b/src/engine/EngineController.cpp
-index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c278657c84885b 100644
+index 5416985fca8740eb4200b75184dbf16ee6476e7c..aa20ac0b2d4d00741371615ac31a6be30c810c94 100644
 --- a/src/engine/EngineController.cpp
 +++ b/src/engine/EngineController.cpp
 @@ -54,6 +54,11 @@
@@ -13755,7 +14284,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
      auto& coreCache=gpu->core;auto& recentGraphCache=gpu->recent;auto& graph=gpu->graph;
      CaptureGraphPreparation capturePreparation;
      auto& graphBytes=gpu->graphBytes;auto cacheBudgetPolledAt=Clock::now();
-@@ -1815,6 +1853,30 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -1815,6 +1853,33 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                  desc.hdrOutput=raw.settings.useHdrPreview(desc.hdrInput,displayHdrActive());
                  desc.compatibilityPreflight={};
              };
@@ -13764,7 +14293,10 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
 +            // Only a capture card carries the game's data; any other source never gets the subtitle protection switched on, and
 +            // with enable=0 the app is stock.
 +            const std::wstring egIni=[]{wchar_t p[MAX_PATH]{};GetModuleFileNameW(nullptr,p,MAX_PATH);std::wstring s(p);return s.substr(0,s.find_last_of(L"\\/")+1)+L"extguide.ini";}();
-+            {const auto s=extguide::Settings::load(egIni);extguide::textMaskFlag().store(physicalCapture&&s.enable&&s.textMaskOn(),std::memory_order_relaxed);
++            {const auto s=extguide::Settings::load(egIni);
++             gd.guidedCapture=physicalCapture&&s.enable&&s.packed()&&s.pieces==4&&gd.hdrInput;
++             extguide::fortyFlag().store(physicalCapture&&s.packed(),std::memory_order_relaxed);
++             extguide::textMaskFlag().store(physicalCapture&&s.enable&&s.textMaskOn(),std::memory_order_relaxed);
 +             extguide::uiZeroFlag().store(physicalCapture&&s.enable?s.uiZeroMode():0u,std::memory_order_relaxed);
 +             extguide::piecesFinderFlag().store(s.piecesfinder!=0,std::memory_order_relaxed);
 +             extguide::piecesWish().store(uint8_t(physicalCapture&&s.enable?s.pieces:0),std::memory_order_relaxed);
@@ -13782,11 +14314,11 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
 +                 "HUD records are asked for and the layer is kept; the pictures stay as they are"));
 +             extguide::piecesForm().store(uint8_t(s.piecesform?1:0),std::memory_order_relaxed);
 +             extguide::piecesColorSet(s.piecesform,s.piecestopleft,s.piecescolorlow,s.piecescolorhigh,s.piecescolorguard);
-+             extguide::uploadAheadFlag().store(physicalCapture&&s.enable&&s.refreshes==3,std::memory_order_relaxed);}   // the graph's set-up makes the game-data upload ahead (ExtGuideUpload.h)
++             extguide::uploadAheadFlag().store(physicalCapture&&s.enable&&s.packed(),std::memory_order_relaxed);}   // the graph's set-up makes the game-data upload ahead (ExtGuideUpload.h)
              bool previewInitialized=false;
              if(captureStarting){
                  const bool finalHdr=gd.hdrOutput;
-@@ -2071,6 +2133,33 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -2071,6 +2136,33 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
              double playbackSpeedLastPts=0;Clock::time_point playbackSpeedLastWall{};
              CaptureHalfRate captureSampler;
              uint64_t halfRateRetainedExactReferenceSource=0,halfRateRetainedExactPicture=0;
@@ -13820,7 +14352,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
              CapturePreviewClock capturePreviewClock;
              // Auto removal follows picture changes and keeps content timestamps.
              // Both half-rate variants sample before the graph and align to
-@@ -3489,7 +3578,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -3489,7 +3581,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
  #endif
                  if (liveScreenshot.active()) {
                      if (auto result = liveScreenshot.poll()) publishScreenshot(*result);
@@ -13829,7 +14361,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
                  }
                  // Playing video and capture share the presenter's asynchronous
                  // readback. Paused file frames and still-image export use the
-@@ -3508,7 +3597,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -3508,7 +3600,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                          ? pipeline::hdrToneMapPeak(graph->sourceColor()).nits
                          : 1000.0f;
                      liveScreenshot.request(std::move(save), saveHdrMode, hdrPeakNits);
@@ -13838,7 +14370,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
                  } else if(!save.empty()){try{sink::RgbaImage result;auto e=std::filesystem::path(save).extension().wstring();for(auto& c:e)c=towlower(c);
                      const auto saved=[this](const std::wstring& path,const std::wstring& secondaryPath,bool convertedToSdr,const std::wstring& message){
                          {std::lock_guard lock(mutex_);snapshot_.savedFramePath=path;snapshot_.savedFrameSecondaryPath=secondaryPath;snapshot_.savedFrameConvertedToSdr=convertedToSdr;}
-@@ -4378,7 +4467,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -4378,7 +4470,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                          graph=std::move(prepared.graph);
                          if(prepared.presenter){
                              std::swap(presenter,prepared.presenter);
@@ -13847,7 +14379,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
                              presenter->setDisplayStates(&displayStates_);
                              presenter->setOverlays(&displayOverlays_);
                              presenterGeneration=0;
-@@ -4603,7 +4692,282 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -4603,7 +4695,288 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                      presentationGenerationResetRequired(reset,pkt.flags);
                  if(cadenceBoundary){captureSampler.reset();resetDisplayLock();}
                  const int64_t samplePts100ns=captureClockCorrected?pkt.pts.to100ns():driverPts100ns;
@@ -13864,7 +14396,13 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
 +                    if(egNow>=egNextPoll){egNextPoll=egNow+10000000;int egIniLines=0;auto s=extguide::Settings::load(egIni,&egIniLines);const bool egIniFirst=!egIniRead;
 +                        // The file cannot be opened or is empty at this instant (it is being written): the settings stay as they are.
 +                        if(egIniLines>0)egIniRead=true;else if(egIniRead)s=egSet;
-+                        extguide::fortyFlag().store(s.refreshes==3,std::memory_order_relaxed);
++                        const int fixedGroup=extguide::captureGroup().group();
++                        // A running capture never adopts another cable layout on an ini poll.
++                        if(!fixedGroup&&s.capturegroup!=0){s.capturegroup=0;s.enable=false;}
++                        if(fixedGroup&&(!s.enable||s.capturegroup!=fixedGroup||s.pieces!=4)){
++                            extguide::captureGroup().stop();s.enable=false;
++                        }
++                        extguide::fortyFlag().store(s.packed(),std::memory_order_relaxed);
 +                        if(!(s==egSet))veyra::log::info("extguide",
 +                            std::format("settings enable={} offset={} zero={} selfcheck={} dump={} camfit={} fzskip={} lag={} textmask={} thin={} uizero={} "
 +                            "pieces={} piecestext={} piecesform={}",s.enable,s.offset,s.zero,s.selfcheck,s.dump,s.camfit,s.fzskip,
@@ -13934,7 +14472,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
 +                            egPauseEdgeSaid=true;
 +                            veyra::log::info("extguide-pieces",std::format("piecespauseedge={}",current));
 +                        }
-+                        extguide::uploadAheadFlag().store(s.enable&&s.refreshes==3,std::memory_order_relaxed);   // for the next graph's set-up (this loop runs for a capture card only)
++                        extguide::uploadAheadFlag().store(s.enable&&s.packed(),std::memory_order_relaxed);   // for the next graph's set-up (this loop runs for a capture card only)
 +                        extguide::flickerReach().store(s.enable?s.flickerreach:0,std::memory_order_relaxed);   // also for the next graph's set-up
 +                        if(s.dump>0&&s.dump!=egSet.dump){extguide::dumpLeft()=s.dump;veyra::log::info("extguide",std::format("dump of the next {} samples to extguide-dump",s.dump));}
 +                        egSet=s;extguide::enabledFlag()=s.enable;extguide::camFitFlag()=s.camfit!=0;extguide::textMaskFlag()=s.enable&&s.textMaskOn();
@@ -13955,7 +14493,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
 +                        if(pkt.flags&static_cast<pipeline::FrameFlags>(pipeline::FrameFlagBits::Discontinuity)){eg40Gate.reset();egPair.reset();
 +                            egTrack.reset();egCadence.reset();egRepeat.reset();egPiecesHand.broke();}
 +                        const uint64_t egSlot=egSlots.next(driverPts100ns,capturePeriod);
-+                        const bool egMode40=egSet.refreshes==3;
++                        const bool egMode40=egSet.packed();
 +                        const bool egDeciderDrop=egMode40?eg40Gate.drop(int64_t(egSlot),egUp->eg40Part,egUp->egV2Counter,egUp->egData||
 +                            egUp->egDataLike):(egUp->egFeat?egDecider.drop(*egUp->egFeat,int64_t(egSlot)):false);
 +                        // format v2: a verified header is a data picture whatever the rhythm; with repeated data pictures only the header decides
@@ -14066,7 +14604,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
 +                            // data-slot spread: per 2-s window
 +                            egBeatActive,egDecider.holds(),egDrops,egDecoded,egPictures,egGuided,egStatic,egDecider.monoShown(),egDecider.flatShown(),
 +                                egDecider.slips(),egShownDataish,egDsMin>1e8?0.0:egDsMin,egDsMax,
-+                                egSet.refreshes==3?egSet.offset:egPair.effectiveOffset(),egSet.zero,egWins[1],egWins[2],egWins[3],egLastErr[0],
++                                egSet.packed()?egSet.offset:egPair.effectiveOffset(),egSet.zero,egWins[1],egWins[2],egWins[3],egLastErr[0],
 +                                egLastErr[1],egLastErr[2],egLastErr[3],egDecider.covered(),egDecider.coveredShown(),egDecider.rescues(),
 +                                egDecider.takeMaxHold(),egGreyShown,egTrack.fresh(),egTrack.repeats(),egTrack.lost(),egGate.lateShown,egTrack.stale(),
 +                                egCamOk,egCamPoor,egCamFov,egCamRes,egGate.mismatchHeld,egSameData,graph?graph->egUiZeroRuns():0));egDsMin=1e9;egDsMax=0;}
@@ -14131,7 +14669,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
                      const auto interval=capturePeriod;
                      pipeline::PictureReference::Result picture;
                      const auto compareStart=Clock::now();
-@@ -4648,7 +5012,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -4648,7 +5021,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                      pacingLastPts=contentPts;pacingHaveLast=true;
                      pkt.pts={contentPts,10000000};
                      if(contentInterval>0)pkt.duration={contentInterval,10000000};
@@ -14140,7 +14678,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
                      const auto interval=capturePeriod;
                      const auto* upload=pipeline::captureUploadFrame(frame);
                      const uint64_t* picture=upload&&upload->pictureValid?&upload->pictureId:nullptr;
-@@ -5398,6 +5762,9 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -5398,6 +5771,9 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                                  capturePairDryFeasible?FgDryRun:stretchedHold?FgLateShort:held?FgSettling:fullTierCooling?FgCooling:!sustainable?FgUnsustainable:shortPair?FgLateShort:FgLate;
                              ++fgReasons[reason];
                              fgSeeded+=seeded;
@@ -14150,7 +14688,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
                              capturePairShort=reason==FgLateShort||stretchedHold;
                              capturePairSkipExcused=reason==FgLateShort||reason==FgDryRun||stretchedHold;
                              capturePairHeldProbe=heldProbe&&decision==pipeline::EnhanceGraph::FgDecision::Evaluate;
-@@ -5616,6 +5983,24 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -5616,6 +5992,24 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                              preblitOrderOk=presenter->orderGraphAfterPreblit(ring.queue());
                      };
                      if(!historyReset)checkpoint();
@@ -14175,7 +14713,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
                      processed=preblitOrderOk&&!injectedReject&&graph->process(frame,pts,historyReset,out,pkt.sequence,&pkt.colorInfo,&pkt.hardwareSurface,comparisonMode_!=0,admitFg,pairFgMultiplier,(paused_||isImage)&&transaction,checkpoint,pkt.doviEl,&pkt.doviP7,isCapture||fileGpuHeadroom);}
                      presenter->endReflex(currentReflexFrame);
                      if(!preblitOrderOk){status(L"GPU 送显队列等待失败，已停止。详见日志",true);break;}
-@@ -6005,6 +6390,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -6005,6 +6399,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                          diagnostics::GpuSample blit;
                          unsigned prepared=0;   // P1: index+1 of the frame whose blit was tried ahead
                          unsigned sliceHoldFor=0,sliceHolds=0; // CudaSliceGuard holds of frame index+1
@@ -14183,7 +14721,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
                      };
                      auto step=std::make_shared<LiveStepState>();
                      watch->jobStart=step->readyStart;
-@@ -6054,6 +6440,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -6054,6 +6449,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                              if(sliceGuard.holdUntil(graph->vfgCudaRunStartHost100ns(),host100ns())>0){++slicePrepareSkips;return false;}
                              presenter->reflexFrame(watch->reflexFrame);
                              presenter->observeHdrCoverage(hdrCoverageObserved_.load());
@@ -14191,7 +14729,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
                              if(presenter->prepareAhead(ctx,ring,*graph,item.lease->slot,generated,item.lease->referencesValid,comparisonMode_,comparisonBase_,comparisonSplit_,item.identity,previewView(),item.pts100ns)){
                                  s.prepared=s.next+1;
                                  return true;
-@@ -6160,7 +6547,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -6160,7 +6556,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                                  veyra::log::info("fg-deadline",std::format("revision={} batch={} subframe={} expired={} readyObservedLateMs={:.3f} decisionLateMs={:.3f} observedReadyToDecisionMs={:.3f} batchReady={} (CPU fence observations, not scanout; -1 means readiness unknown)",item.identity.settingsRevision,batch.batch.batchId,item.subframe,generationExpired,ready?double(ready-timeline.deadline(item.pts100ns))/10000:-1,double(decisionTime-timeline.deadline(item.pts100ns))/10000,ready?double(decisionTime-ready)/10000:-1,watch->ready.load()));
                                  veyra::log::info("fg-drops",std::format("revision={} deadline={} capacity={} cap={} graceMs={:.1f} (session totals of frames dropped before Present, by reason)",item.identity.settingsRevision,generatedDropDeadline,generatedDropCapacity,generatedDropCap,double(generatedGrace)/10000));
                              }
@@ -14200,7 +14738,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
                              if(!s.deadlineStart)s.deadlineStart=Clock::now();
                              // File presents wake on the high-resolution timer with the 0.2 ms
                              // spin tail once due within 1 ms, as capture presents do. Measured
-@@ -6361,6 +6748,26 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -6361,6 +6757,26 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                                  }
                                  if(optionalNow<due){prepareAhead(item,generated);return {State::Pending,due};}
                              }
@@ -14227,7 +14765,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
                              const bool liveRealCapacity=!generated&&cardCapacityRecovery&&presentationPaced&&!paused_&&!rereadCached;
                              const bool enforceDisplayCapacity=!legacyVsyncQueue||presentationEffective.enabled||presentationEffective.outputRate==OutputRateMode::Custom;
                              bool displayReady=false;
-@@ -6455,6 +6862,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -6455,6 +6871,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                              const auto begin=Clock::now();const auto before=presenter->submittedCount();
                              presenter->reflexFrame(watch->reflexFrame);
                              presenter->observeHdrCoverage(hdrCoverageObserved_.load());
@@ -14235,7 +14773,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
                              diagnostics::PresentCallTrace::mark("Engine.preparePresenter");
                              const auto displayView=previewView();
                              diagnostics::PresentCallTrace::mark("Engine.previewView mutex");
-@@ -6465,6 +6873,15 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -6465,6 +6882,15 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                              if(!presentOk)return {State::Failed};
                              const double returnDeviation=deviationValid?nowMs()-itemPtsMs:0;
                              item.lease->consumerFence=presenter->consumerFenceValue(ring.lastSignaledValue());const bool didPresent=presenter->submittedCount()>before;s.blit=presenter->blitTiming(ctx.fence());
@@ -14251,7 +14789,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
                              const auto elapsed=elapsedMs(begin);s.presentMs+=elapsed;flow->cpu(diagnostics::CpuStage::Present,elapsed,host100ns());
                              // A soft history reset retains this metrics window. Older
                              // session/revision windows must not update its admission cost.
-@@ -6690,7 +7107,17 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -6690,7 +7116,17 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                      for(auto& item:out.batch.frames){
                          if(!item.lease)continue;
                          const auto begin=Clock::now();const auto before=presenter->submittedCount();
@@ -14269,7 +14807,7 @@ index 5416985fca8740eb4200b75184dbf16ee6476e7c..b4222f27b9f854ae9810b38e28c27865
                          item.lease->consumerFence=presenter->consumerFenceValue(ring.lastSignaledValue());framePresentMs+=elapsedMs(begin);
                          frameFlow->cpu(diagnostics::CpuStage::Present,elapsedMs(begin),host100ns());
                          if(presenter->submittedCount()>before){
-@@ -7106,6 +7533,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
+@@ -7106,6 +7542,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
      capturePreparation.cancel();
      audioPipe.stopThread();audio.shutdown();veyra::log::info("engine","teardown: audio stopped");
      ring.drainQueue();presenter->close();
@@ -15123,7 +15661,7 @@ index c74cdf2e38cc635cf303c8cb4a948fd7c2690161..67c9a48e10197e0ca2841d227de9bfea
      if (desc.reset) {
          ++resetCount_;
 diff --git a/src/pipeline/EnhanceGraph.cpp b/src/pipeline/EnhanceGraph.cpp
-index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2bd0b5e91 100644
+index 2bd0379365f0fc49b760eac90b11cedd0524f01f..3df2e2c2c59364c2fc93cc623ffad2a6c195b2a9 100644
 --- a/src/pipeline/EnhanceGraph.cpp
 +++ b/src/pipeline/EnhanceGraph.cpp
 @@ -796,6 +796,12 @@ bool EnhanceGraph::dispatchSlotPasses(ID3D12GraphicsCommandList* list,const std:
@@ -15439,7 +15977,26 @@ index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2
          gpuTimer_.mark(list,GpuStage::Sr,true);
          return true;
      };
-@@ -6204,7 +6400,43 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6056,7 +6252,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+     // their consumers above. When no post-NR linear consumers exist, fuse the
+     // final residual composite directly with sRGB/PQ encode + dither into
+     // videoFrame_[parity] (Wave 9D-F2, saves ~132 MB/frame 4K FP16 traffic + 1 dispatch).
+-    const bool fuseFinalNrOutput =
++    const bool fuseFinalNrOutput = !desc_.guidedSdr() &&
+         nrEnabled_ && nrCreated() && !nrReuseFrame && !nrInstances_.empty() &&
+         nrInstances_.back()->enabled &&
+         (desc_.nrResidualStack(nrInstances_.size() - 1) != nullptr ||
+@@ -6171,7 +6367,8 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+         tracker_.flushBarriers(list);
+         const float constants[8] = {
+             uintBits(workW_), uintBits(workH_),
+-            uintBits(workW_), uintBits(workH_), hdr10Output()?2.0f:desc_.hdrOutput?0.0f:1.0f, outputDitherStep(), 0, 0 };
++            uintBits(workW_), uintBits(workH_), desc_.guidedSdr()?4.0f+(toneMapPeakNits_>0?toneMapPeakNits_:1000.0f):
++                hdr10Output()?2.0f:desc_.hdrOutput?0.0f:1.0f, outputDitherStep(), 0, 0 };
+         blitPass_.bind(list, constants, gpuHandleOf(blitPass_, srcSlot).ptr, gpuHandleOf(blitPass_, uavSlot).ptr);
+         list->Dispatch((workW_ + 15) / 16, (workH_ + 15) / 16, 1);
+         tracker_.transition(list, videoFrame_[parity].Get(), D3D12_RESOURCE_STATE_COMMON);
+@@ -6204,7 +6401,43 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
              fgMotion=hudProtect_->fixMotion(list,tracker_,gpuTimer_,parity,fgMotion);
      }
      if(hudLock_&&!hudLock_->update(list,tracker_,parity,reset||!prevValid_))veyra::log::warn("hud-lock","update skipped");
@@ -15484,7 +16041,7 @@ index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2
      if(borderGuard_ && borderGuard_->usesOwnFastFlow()){
          gpuTimer_.mark(list,GpuStage::Flow);
          borderGuard_->recordFastFlow(list,tracker_,parity,reset||!prevValid_);
-@@ -6241,7 +6473,27 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6241,7 +6474,27 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
      const bool fgBackendAvailable=fgEnabled_&&fgCreated();
      const unsigned fgMultiplier=previewMultiplier&&fgBackendAvailable?std::clamp(previewMultiplier,2u,desc_.fgMultiplier):desc_.fgMultiplier;
      out.fgCandidates=fgBackendAvailable?fgMultiplier-1:0;
@@ -15513,7 +16070,7 @@ index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2
      const bool historyValid=!resetFg;
      // VEYRA_TEST_VFG_SKIP_RESETS_HISTORY=1 restores the pre-2026-10-10 rule
      // (a VFG pair skipped for budget resets history) for same-EXE A/B runs.
-@@ -6343,7 +6595,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6343,7 +6596,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
      // queue wait + finish now head that list. VEYRA_TEST_BORDER_NVOF_IN_RUN=1 keeps
      // the old placement.
      static const bool borderNvofInRun=GetEnvironmentVariableW(L"VEYRA_TEST_BORDER_NVOF_IN_RUN",nullptr,0)!=0;
@@ -15522,7 +16079,7 @@ index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2
      const bool borderFlowAfterRun=deferVfgBorderFlow&&!borderNvofInRun&&pendingBorderGuardNvof&&!otherPostOverlap&&runFg&&vfgBackend_&&fgCalls>=1;
      const bool amdVfgBorderFlowAfterRun=deferVfgBorderFlow&&!borderNvofInRun&&pendingBorderGuardNvof&&runFg&&amdVfgBackend_&&amdVfgBackend_->hasPair()&&!resetFg&&fgCalls>=1;
      const bool vfgPostOverlap=(pendingBorderGuardNvof&&!borderFlowAfterRun)||otherPostOverlap;
-@@ -6363,6 +6615,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6363,6 +6616,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
              if(pendingBorderGuardNvof){finishBorderGuardNvof(list);pendingBorderGuardNvof=false;}
              if(fgAntiFlicker_)fgAntiFlicker_->recordReal(list,tracker_,parity,!prevValid_||reset);
              composeExclusion(list,parity,parity,exclusionUi_[parity]!=nullptr,!reset&&prevValid_);
@@ -15530,7 +16087,7 @@ index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2
              if(!submitGraph(slot))return false;
          }
          out.videoFenceValue=ring_->lastSignaledValue();
-@@ -6380,6 +6633,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6380,6 +6634,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
          }
          if(fgAntiFlicker_)fgAntiFlicker_->recordReal(list,tracker_,parity,!prevValid_||reset);
          composeExclusion(list,parity,parity,exclusionUi_[parity]!=nullptr,!reset&&prevValid_);
@@ -15538,7 +16095,7 @@ index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2
          if(!fgClosesTiming)gpuTimer_.resolve(list);
          if (!submitGraph(slot)) return false;
          if(hudProtect_)hudProtect_->submitted(ring_->lastSignaledValue());
-@@ -6408,6 +6662,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6408,6 +6663,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
              composeHudLock(flist,generatedSlot,resetFg?parity:1-parity,useNewerHud,float(sub)/float(outputMultiplier));
              if(!resetFg)composeHudProtect(flist,generatedSlot,parity,sub,outputMultiplier);
              composeExclusion(flist,generatedSlot+2,resetFg?parity:1-parity,false,true,useNewerHud);
@@ -15546,7 +16103,7 @@ index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2
              tracker_.transition(flist,genFrame_[generatedSlot].Get(),D3D12_RESOURCE_STATE_COMMON);
              gpuTimer_.mark(flist,GpuStage::Fg1,true);gpuTimer_.mark(flist,GpuStage::FgBatch,true);gpuTimer_.resolve(flist);
              if(!submitGraph(slot))return false;
-@@ -6441,6 +6696,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6441,6 +6697,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
              composeHudLock(flist,generatedSlot,1-parity,useNewerHud,float(sub)/float(outputMultiplier));
              if(!resetFg)composeHudProtect(flist,generatedSlot,parity,sub,outputMultiplier);
              composeExclusion(flist,generatedSlot+2,1-parity,false,true,useNewerHud);
@@ -15554,7 +16111,7 @@ index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2
              tracker_.transition(flist,genFrame_[generatedSlot].Get(),D3D12_RESOURCE_STATE_COMMON);
              const bool last=sub==fgCalls;
              if(sub==1)gpuTimer_.mark(flist,GpuStage::Fg1,true);
-@@ -6485,6 +6741,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6485,6 +6742,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
              composeHudLock(flist,generatedSlot,1-parity,useNewerHud,float(sub)/float(outputMultiplier));
              composeHudProtect(flist,generatedSlot,parity,sub,outputMultiplier);
              composeExclusion(flist,generatedSlot+2,1-parity,false,true,useNewerHud);
@@ -15562,7 +16119,7 @@ index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2
              tracker_.transition(flist,genFrame_[generatedSlot].Get(),D3D12_RESOURCE_STATE_COMMON);
              const auto timingStage=GpuStage(unsigned(GpuStage::Fg1)+sub-1);gpuTimer_.mark(flist,timingStage,true);
              if(sub<fgCalls)gpuTimer_.mark(flist,GpuStage(unsigned(GpuStage::Fg1)+sub));
-@@ -6532,6 +6789,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6532,6 +6790,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
              composeHudLock(flist,generatedSlot,resetFg?parity:1-parity,useNewerHud,float(sub)/float(outputMultiplier));
              if(!resetFg)composeHudProtect(flist,generatedSlot,parity,sub,outputMultiplier);
              composeExclusion(flist,generatedSlot+2,resetFg?parity:1-parity,false,true,useNewerHud);
@@ -15570,7 +16127,7 @@ index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2
              tracker_.transition(flist,genFrame_[generatedSlot].Get(),D3D12_RESOURCE_STATE_COMMON);
              const auto timingStage=GpuStage(unsigned(GpuStage::Fg1)+sub-1);gpuTimer_.mark(flist,timingStage,true);
              if(sub<fgCalls)gpuTimer_.mark(flist,GpuStage(unsigned(GpuStage::Fg1)+sub));
-@@ -6579,7 +6837,8 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6579,7 +6838,8 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
              tracker_.flushBarriers(flist);
          }
          ngx::DlssFgBackend::EvalDesc fe{};
@@ -15580,7 +16137,7 @@ index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2
          fe.outputInterpolated=genFrame_[generatedSlot].Get(); fe.reset=resetFg;
          fe.outputDisableInterpolation=fgDisable_[parity].Get();
          fe.multiFrameCount=fgCalls;fe.multiFrameIndex=sub;
-@@ -6589,6 +6848,38 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6589,6 +6849,38 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
          // image truth; keep this conversion at the consumer, not in shared flow.
          fe.mvecScaleX=(haveFlow||desc_.fgMotionProbe)&&desc_.frameGenerationBackend!=engine::FrameGenerationBackend::Anr?-1.0f/static_cast<float>(workW_):1.0f;
          fe.mvecScaleY=(haveFlow||desc_.fgMotionProbe)&&desc_.frameGenerationBackend!=engine::FrameGenerationBackend::Anr?-1.0f/static_cast<float>(workH_):1.0f;
@@ -15619,7 +16176,7 @@ index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2
          if(sub==1)gpuTimer_.mark(flist,GpuStage::FgBatch);
          const auto timingStage=static_cast<GpuStage>(unsigned(GpuStage::Fg1)+sub-1);gpuTimer_.mark(flist,timingStage);
          cpuTrace.mark("fgPrepare");
-@@ -6633,6 +6924,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6633,6 +6925,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
          composeHudLock(flist,generatedSlot,resetFg?parity:1-parity,useNewerHud,float(sub)/float(outputMultiplier));
          if(!resetFg)composeHudProtect(flist,generatedSlot,parity,sub,outputMultiplier);
          composeExclusion(flist,generatedSlot+2,resetFg?parity:1-parity,false,true,useNewerHud);
@@ -15627,7 +16184,7 @@ index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2
          tracker_.queueTransition(flist,genFrame_[generatedSlot].Get(),D3D12_RESOURCE_STATE_COMMON);
          if(sub==fgCalls){
              tracker_.queueTransition(flist,fgFrame,D3D12_RESOURCE_STATE_COMMON);
-@@ -6695,7 +6987,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
+@@ -6695,7 +6988,7 @@ bool EnhanceGraph::process(const AVFrame* frame, double ptsMs, bool reset, Frame
          subtitleHold_;
      const uint64_t realReadyFence=(runFg&&fgCreated()&&(!preCopiedFgBackend||realOverlayTouchesVideo))
          ?uploadFences_[parity]:out.videoFenceValue;
@@ -15636,7 +16193,7 @@ index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2
      if(veyra::log::verboseFrameLogs())veyra::log::info("frame-batch",std::format("batch={} epoch={} revision={} source={} a={} b={} count={} realSlot={} realFence={} genSlot={} genFence={}",out.batch.batchId,epoch_,out.batch.identity.settingsRevision,out.batch.identity.sourceFrameId,out.batch.a100ns,out.batch.b100ns,out.batch.count,parity,out.videoFenceValue,out.genSlot,out.genFenceValue));
      if(pausedEligible&&lastAppliedSettings_){
          pausedNrCacheValid_=true;pausedNrFrame_=frame;pausedNrSourceId_=sourceFrameId;pausedNrPts_=ptsMs;
-@@ -6874,7 +7166,8 @@ bool EnhanceGraph::applySettings(const engine::EnhancementSettings& s,const Enha
+@@ -6874,7 +7167,8 @@ bool EnhanceGraph::applySettings(const engine::EnhancementSettings& s,const Enha
      // Output stabiliser: its pass is allocated at build time, so on/off rebuilds; strength and
      // tolerance are uniforms. Neither used to reach a running graph (field report
      // 2026-10-01: switching it on mid-play did nothing until something else rebuilt).
@@ -15646,7 +16203,7 @@ index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2
      if(desc_.hudAllEffects&&(s.hudLock!=desc_.hudLock||s.dynamicHud!=desc_.dynamicHud))return false;
      if((desc_.hudAllEffects||fgEnabled_||presentSinkFg())&&engine::hudProtectRegions(s.hudProtect,s.exclusion)!=
          engine::hudProtectRegions(desc_.hudProtect,desc_.exclusion))return false;
-@@ -7087,6 +7380,7 @@ uint64_t EnhanceGraph::nvofNextOutValue() const
+@@ -7087,6 +7381,7 @@ uint64_t EnhanceGraph::nvofNextOutValue() const
  
  ID3D12Resource* EnhanceGraph::videoFrameResource(uint32_t slot) const
  {
@@ -15654,7 +16211,7 @@ index 2bd0379365f0fc49b760eac90b11cedd0524f01f..a15cebd66d4bc21551a72747f0af7eb2
      return slot<2?(exclusionVideo_[slot]?exclusionVideo_[slot].Get():videoFrame_[slot].Get()):nullptr;
  }
  
-@@ -7441,7 +7735,14 @@ void EnhanceGraph::shutdown()
+@@ -7441,7 +7736,14 @@ void EnhanceGraph::shutdown()
      neuralTex_.Reset();
      proxyTex_.Reset();
      exclusionPass_={};exclusionScratch_.Reset();
@@ -16362,20 +16919,22 @@ index bb95415e408801365ff6f39dce15c63806e1e5b1..66d4b20f0f5268a2ecc6ce5291b364d5
          reinterpret_cast<void**>(&client_));
      if (!checked(hr,"Activate AudioClient")) return false;
 diff --git a/src/source/CaptureCardSource.cpp b/src/source/CaptureCardSource.cpp
-index 76a64237620b0a34942d969949a0de0164462ab1..e159b1a13dc6ed9ffe3acf8b94c8a37874bf82d8 100644
+index 76a64237620b0a34942d969949a0de0164462ab1..47bde178f69b796f215c908ef85c32d92e9f00b9 100644
 --- a/src/source/CaptureCardSource.cpp
 +++ b/src/source/CaptureCardSource.cpp
-@@ -9,6 +9,9 @@
+@@ -9,6 +9,11 @@
  #include "veyra/source/DirectShowCaptureSetup.h"
  #include "veyra/source/CaptureSignalProbe.h"
  #include "veyra/pipeline/CaptureUploadFrame.h"
 +#include "veyra/pipeline/ExtGuideCamera.h"
 +#include "veyra/pipeline/ExtGuide40Delivery.h"
++#include "veyra/pipeline/ExtGuideCaptureGroup.h"
++#include "veyra/pipeline/ExtGuideGroupFile.h"
 +#include "veyra/pipeline/ExtGuide40Align.h"
  #include "veyra/source/NativeCaptureSink.h"
  #include "veyra/source/CaptureDriverCadence.h"
  #include <unordered_set>
-@@ -23,6 +26,9 @@
+@@ -23,6 +28,9 @@
  #include "veyra/source/AverMediaVendorAudio.h"
  #include "veyra/source/CaptureAudioDeliveryPolicy.h"
  #include "veyra/source/ElgatoHdrControl.h"
@@ -16385,7 +16944,7 @@ index 76a64237620b0a34942d969949a0de0164462ab1..e159b1a13dc6ed9ffe3acf8b94c8a378
  #include "veyra/pipeline/ColorMetadata.h"
  #include "veyra/FileIdentity.h"
  #include "veyra/Log.h"
-@@ -873,7 +879,7 @@ static void commitCaptureSample(const CaptureMediaLayout& layout,const uint8_t*
+@@ -873,7 +881,7 @@ static void commitCaptureSample(const CaptureMediaLayout& layout,const uint8_t*
  }
  // Copies pixels and proxy for a frame whose upload target (and optional picture
  // comparison metadata) has already been prepared by selectCaptureUploadTarget().
@@ -16394,7 +16953,7 @@ index 76a64237620b0a34942d969949a0de0164462ab1..e159b1a13dc6ed9ffe3acf8b94c8a378
      auto* upload=pipeline::captureUploadFrame(&frame);
      const bool flip=layout.bottomUp!=flipRows;
      const auto sampleProxy=[&]{
-@@ -886,7 +892,7 @@ static bool copyCapturePixels(const CaptureMediaLayout& layout,const uint8_t* da
+@@ -886,7 +894,7 @@ static bool copyCapturePixels(const CaptureMediaLayout& layout,const uint8_t* da
      // selected target (upload memory or CPU planes) is the one holding it.
      // VEYRA_TEST_CAPTURE_COPY_REPEATS=1 copies every sample (A/B).
      static const bool copyRepeats=GetEnvironmentVariableW(L"VEYRA_TEST_CAPTURE_COPY_REPEATS",nullptr,0)>0;
@@ -16403,7 +16962,7 @@ index 76a64237620b0a34942d969949a0de0164462ab1..e159b1a13dc6ed9ffe3acf8b94c8a378
         upload->pictureId==upload->contentPictureId&&upload->contentDirect==upload->direct&&upload->contentFlipped==flip){
          sampleProxy();
          return true;
-@@ -906,15 +912,184 @@ static bool copyCapturePixels(const CaptureMediaLayout& layout,const uint8_t* da
+@@ -906,15 +914,185 @@ static bool copyCapturePixels(const CaptureMediaLayout& layout,const uint8_t* da
  // is interleaved into the frame's NV12 layout here instead of in the graph.
  // commit: the caller copies a new picture into `pictures` after publishing the
  // frame (commitCaptureSample); without it the copy happens here.
@@ -16469,7 +17028,8 @@ index 76a64237620b0a34942d969949a0de0164462ab1..e159b1a13dc6ed9ffe3acf8b94c8a378
 +    const extguide::HeaderV2 h2=extguide::parseHeaderV2(v);
 +    const auto h4=mode40?extguide::parsePackedHeader40(v):extguide::PackedHeader40{};
 +    // Two picks per game frame: the group's one data picture (version 5). Never together with h2 or h4 (another version).
-+    const auto h5=mode40&&!h2.ok&&!h4.ok?extguide::parsePackedHeader5(v):extguide::PackedHeader5{};
++    auto h5=mode40&&!h2.ok&&!h4.ok?extguide::parsePackedHeader5(v):extguide::PackedHeader5{};
++    if(h5.wide!=(extguide::captureGroup().group()==4))h5.ok=false;
 +    if(h2.ok||h4.ok||h5.ok){
 +        if(egSinceHeader>30){state.forty.reset();state.five.reset();state.completed.clear();state.haveDetail=false;}
 +        if(egSinceHeader>600)egCal.reset();egSinceHeader=0;feat->kind=extguide::Kind::Data;
@@ -16496,7 +17056,7 @@ index 76a64237620b0a34942d969949a0de0164462ab1..e159b1a13dc6ed9ffe3acf8b94c8a378
 +            }
 +        }else if(h5.ok){
 +            // The engine sees it as a detail picture (a data picture, never shown); the delivery knows it by eg40Five.
-+            info->eg40Part=2;info->eg40Five=true;info->egV2Counter=h5.counter;state.pieces.onGroup(h5.counter,h5.mode,h5.dim);
++            info->eg40Part=2;info->eg40Five=true;info->egV2Counter=h5.counter;state.pieces.onGroup(h5.counter,h5.mode,h5.dim,extguide::captureGroup().group()>=3);
 +            // Its packet holds what a base picture and a detail picture give: the sample words and the fine layer.
 +            // The HUD layer: the packet's HUD records go into the kept picture on the way (nothing without extguide.ini hud).
 +            state.hud.before(state.five);
@@ -16590,7 +17150,7 @@ index 76a64237620b0a34942d969949a0de0164462ab1..e159b1a13dc6ed9ffe3acf8b94c8a378
              const auto* info=pipeline::captureUploadFrame(&frame);
              if(info&&info->pictureValid&&info->pictureRepeat&&info->pictureId==expectedRepeatId){
                  *skipCopyIfRepeat=true;
-@@ -922,10 +1097,13 @@ static bool writeCaptureFrame(const CaptureMediaLayout& layout,const uint8_t* da
+@@ -922,10 +1100,13 @@ static bool writeCaptureFrame(const CaptureMediaLayout& layout,const uint8_t* da
              }
          }
      }
@@ -16605,7 +17165,7 @@ index 76a64237620b0a34942d969949a0de0164462ab1..e159b1a13dc6ed9ffe3acf8b94c8a378
      static constexpr auto videoGapTimeout=std::chrono::seconds(3);
      HANDLE deviceLease = nullptr;
      const std::atomic<bool>* cancelled = nullptr;
-@@ -951,6 +1129,66 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -951,6 +1132,66 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
      // 1-3 ms and used to block tryRead for its whole duration, sweep
      // 2026-09-22 C3), then publishes it by pointer swap.
      AVFrame* stagingFrame=nullptr;bool stagingBusy=false;
@@ -16672,7 +17232,15 @@ index 76a64237620b0a34942d969949a0de0164462ab1..e159b1a13dc6ed9ffe3acf8b94c8a378
      // Owner wake event for tryRead callers that prefer an event over a timer
      // (capture latency review item 2).
      HANDLE frameEvent=nullptr;
-@@ -1127,7 +1365,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -1065,6 +1306,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+     std::wstring audioError;
+     AudioInputRecovery audioRecovery;
+     SourceInfo info;CaptureMediaLayout layout;Clock::time_point lastFrame;
++    CaptureMediaLayout carrier{};extguide::WidePicture widePicture;int group=0;bool recoverGroup=false;
+     bool signalProbeEnabled=false;Clock::time_point nextSignalProbe{};CaptureSignalProbeState signalProbe;
+     // SDK video and DirectShow use the same native mailbox. With separate audio the
+     // negotiated DirectShow graph stays stopped until SDK capture needs a fallback.
+@@ -1127,7 +1369,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
          // A new picture's reference copy runs when this call returns, after the publish below.
          struct CommitAfterPublish{Impl& p;const uint8_t* data;bool& owed;~CommitAfterPublish(){if(owed)commitCaptureSample(p.layout,data,p.pictureReference);}} commitLater{*this,data,commitPicture};
          {std::lock_guard lock(mutex);if(stagingFrame&&!stagingBusy){stagingBusy=true;staged=stagingFrame;}}
@@ -16681,7 +17249,7 @@ index 76a64237620b0a34942d969949a0de0164462ab1..e159b1a13dc6ed9ffe3acf8b94c8a378
          {
              std::lock_guard lock(mutex);
              if(staged)stagingBusy=false;
-@@ -1172,7 +1410,10 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -1172,7 +1414,10 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
      }
      const bool uploadFrames=uploadFormat!=AV_PIX_FMT_NONE;
      unsigned uploadBacked=0;
@@ -16693,21 +17261,71 @@ index 76a64237620b0a34942d969949a0de0164462ab1..e159b1a13dc6ed9ffe3acf8b94c8a378
          *f=uploadFrames?pipeline::allocCaptureUploadFrame(static_cast<ID3D12Device*>(desc.d3d12Device),uploadFormat,unsigned(p.info.width),unsigned(p.info.height),packed10):nullptr;
          if(*f){++uploadBacked;continue;}
          *f=av_frame_alloc();if(!*f)return false;
-@@ -1181,7 +1422,7 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -1181,7 +1426,11 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
          // the ingest copy is one memcpy per plane instead of one per row.
          if(av_frame_get_buffer(*f,256)<0)return false;
      }
 -    log::info("capture",std::format("mailbox frames uploadBacked={} of 3 layoutFormat={} frameFormat={} (single CPU copy when 3)",uploadBacked,int(p.layout.format),int(uploadFrames&&uploadBacked==3?uploadFormat:p.layout.format)));
 +    log::info("capture",std::format("mailbox frames uploadBacked={} of {} layoutFormat={} frameFormat={} (single CPU copy)",uploadBacked,nativeSlots,int(p.layout.format),int(uploadFrames&&uploadBacked==nativeSlots?uploadFormat:p.layout.format)));
++    if(p.group&&uploadBacked!=nativeSlots){
++        log::warn("capture","Motion data needs GPU upload buffers for every capture slot.");
++        return false;
++    }
      p.stagingBusy=false;
      if(!p.frameEvent)p.frameEvent=CreateEventW(nullptr,TRUE,FALSE,nullptr);
      else ResetEvent(p.frameEvent);
-@@ -1339,7 +1580,24 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -1325,6 +1574,40 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+         if(!hasStopTime)sampleEnd=0;
+         const bool valid=sample&&std::isfinite(time)&&SUCCEEDED(sample->GetPointer(&data))&&data&&
+             (compressedPath?sample->GetActualDataLength()>0:sample->GetActualDataLength()>=LONG(layout.sampleBytes));
++        if(group||recoverGroup){
++            using Group=extguide::CaptureGroup;
++            auto& guard=extguide::captureGroup();
++            const auto now=extguide::groupClock();
++            if(!group){
++                if(guard.state(now)!=Group::Phase::Done)return S_OK;
++            }else{
++                if(!valid||verticalFlip.load()||size_t(sample->GetActualDataLength())<carrier.sampleBytes||
++                   carrier.stride<carrier.width*2||carrier.chromaStride<carrier.width*2||
++                   carrier.chromaOffset>carrier.sampleBytes||carrier.stride>carrier.chromaOffset/carrier.height||
++                   carrier.chromaStride>(carrier.sampleBytes-carrier.chromaOffset)/(carrier.height/2)){
++                    guard.stop();return S_OK;
++                }
++                AM_MEDIA_TYPE* change=nullptr;
++                const auto changed=sample->GetMediaType(&change);
++                if(FAILED(changed)){guard.stop();return S_OK;}
++                if(changed==S_OK&&change){
++                    if(change->cbFormat)CoTaskMemFree(change->pbFormat);
++                    if(change->pUnk)change->pUnk->Release();
++                    CoTaskMemFree(change);guard.stop();
++                    // A changed layout cannot be interpreted with the old pitch, even after a confirmed stop.
++                    {std::lock_guard lock(mutex);callbackError=true;}wake.notify_one();return S_OK;
++                }
++                const extguide::P010View top{data,carrier.stride,data+carrier.chromaOffset,carrier.chromaStride,1920,1080};
++                const bool marker=extguide::dataHeaderKind(top)!=0;
++                const auto kind=guard.sample(now,true,marker,marker?extguide::parsePackedHeader5(top):extguide::PackedHeader5{});
++                if(kind==Group::Sample::Hold)return S_OK;
++                if(group==4){
++                    if(!widePicture.convert(data,size_t(sample->GetActualDataLength()),carrier.stride,carrier.chromaOffset,carrier.chromaStride,kind)){
++                        guard.stop();return S_OK;}
++                    data=reinterpret_cast<BYTE*>(widePicture.pixels.data());
++                }
++            }
++        }
+         bool enqueued=false,publishedNewPending=false;uint64_t timingSequence=0,repeatCount=0;int64_t copied100ns=0;double lockWaitMs=0,arrivalDeltaMs=0,ptsDeltaMs=0;
+         // Native path: claim the staging frame, copy outside the lock.
+         AVFrame* staged=nullptr;bool stagedOk=false,probeNow=false,commitPicture=false,skippedRepeatCopy=false;CaptureSignalSample signalSample;
+@@ -1339,7 +1622,29 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
                  }
                  if(signalProbeEnabled&&arrival>=nextSignalProbe){nextSignalProbe=arrival+std::chrono::seconds(1);probeNow=true;}}
              if(probeNow)signalSample=sampleCaptureSignal(layout,data,size_t(sample->GetActualDataLength()));
 -            if(staged)stagedOk=writeCaptureFrame(layout,data,size_t(sample->GetActualDataLength()),*staged,verticalFlip.load(),pictureCompare.load(std::memory_order_relaxed)?&pictureReference:nullptr,&commitPicture,canSkipRepeatCopy?&skippedRepeatCopy:nullptr,unreadPictureId);
 +            if(staged)stagedOk=writeCaptureFrame(layout,data,size_t(sample->GetActualDataLength()),*staged,verticalFlip.load(),pictureCompare.load(std::memory_order_relaxed)?&pictureReference:nullptr,extState,&commitPicture,canSkipRepeatCopy?&skippedRepeatCopy:nullptr,unreadPictureId);
++            if(group&&(!staged||!stagedOk))extguide::captureGroup().stop();
++            if(stagedOk&&group==4&&widePicture.partner){
++                auto* pick=pipeline::captureUploadFrame(staged);
++                if(pick&&pick->egPieces.on&&!pick->egPieces.two)pick->egPieces.first=widePicture.partner;
++            }
 +            // The glitch catch (ExtGuideCatch.h): this cable sample's numbers and, with its ring on, a copy of the sample. It never
 +            // waits, allocates or touches the disk; with catch=0 the call returns at once.
 +            if(extguide::glitchCatch().cableWanted()){extguide::CatchCable note;note.seq=received+1;note.pts100ns=hasStartTime?int64_t(sampleStart):int64_t(time*1e7);
@@ -16728,7 +17346,7 @@ index 76a64237620b0a34942d969949a0de0164462ab1..e159b1a13dc6ed9ffe3acf8b94c8a378
          }
          {
              std::lock_guard lock(mutex);
-@@ -1408,47 +1666,124 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -1408,47 +1713,124 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
                      entry.reset=entry.reset||((driverBreak||clockBreak)&&codec!=CaptureCodec::Mjpeg);
                      compressedQueue.push_back(std::move(entry));enqueued=true;
                  }else{
@@ -16891,7 +17509,7 @@ index 76a64237620b0a34942d969949a0de0164462ab1..e159b1a13dc6ed9ffe3acf8b94c8a378
                      }
                  }
                  if(watchDriverCadence){
-@@ -1478,6 +1813,44 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
+@@ -1478,6 +1860,44 @@ struct CaptureCardSource::Impl:ISampleGrabberCB {
          if(repeatCount==1||(repeatCount&&repeatCount%50==0))
              log::info("capture-mailbox",std::format("retainedFirstCopies={} (same-picture repeat discarded, original timestamp retained)",repeatCount));
          if(timingSequence&&(timingSequence%120==0||lockWaitMs>5))log::info("capture-callback",std::format("source={} entryToLockMs={:.3f} entryToCopiedMs={:.3f} bytes={} compressed={} arrivalDeltaMs={:.3f} ptsDeltaMs={:.3f} sampleDurationMs={:.3f} (callback cost, not display latency)",timingSequence,lockWaitMs,(copied100ns-std::chrono::duration_cast<std::chrono::nanoseconds>(arrival.time_since_epoch()).count()/100)/10000.0,sample->GetActualDataLength(),compressedPath,arrivalDeltaMs,ptsDeltaMs,hasStopTime?double(sampleEnd-sampleStart)/10000:-1));
@@ -16936,7 +17554,55 @@ index 76a64237620b0a34942d969949a0de0164462ab1..e159b1a13dc6ed9ffe3acf8b94c8a378
          if(log::verboseFrameLogs()&&timingSequence)log::info("capture-ingress-sample",std::format("source={} arrival={} copied={} compressed={}",timingSequence,std::chrono::duration_cast<std::chrono::nanoseconds>(arrival.time_since_epoch()).count()/100,copied100ns,compressedPath));
          wake.notify_one();return S_OK;
      }
-@@ -3555,7 +3928,7 @@ void CaptureCardSource::closeGraph(bool stopped)noexcept{
+@@ -2422,6 +2842,24 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
+     if(!compressedPath&&!colorOverride&&wordPacking&&p.info.color.transferAssumed)
+         log::warn("capture-color","No explicit HDR transfer from driver; bit depth does not identify HDR. Keeping SDR fallback; manual PQ/HLG remains available.");
+     if(p.info.color.isHdrPath())log::info("capture-color",std::format("HDR input transfer={} matrix={} assumed={} primaries={} assumed={}",int(p.info.color.transfer),int(p.info.color.matrix),p.info.color.matrixAssumed,int(p.info.color.primaries),p.info.color.primariesAssumed));
++    // Validate the physical media type before exposing the unpacked dimensions to the graph.
++    {wchar_t exe[MAX_PATH]{};GetModuleFileNameW(nullptr,exe,MAX_PATH);
++     std::wstring dir(exe);dir.resize(dir.find_last_of(L"\\/")+1);
++     const auto settings=extguide::Settings::load(dir+L"extguide.ini");
++     p.group=settings.enable?settings.capturegroup:0;
++     p.recoverGroup=extguide::groupPending(dir+L"extguide-capture.pending");
++     p.carrier=p.layout;
++     if(p.group&&(!extguide::matchesCapture(p.group,p.layout.width,p.layout.height,p.info.averageFps,
++         !compressedPath&&!p.layout.bottomUp&&!p.verticalFlip.load()&&p.layout.planes==2&&p.layout.packing==CapturePacking::P010&&
++         p.info.color.transfer==pipeline::TransferFunction::PQ)||settings.pieces!=4)){
++         error_=L"Select the matching HDR P010 capture mode with no vertical flip, or change the motion data profile.";return false;}
++     extguide::captureGroup().open(p.group,p.recoverGroup);
++     extguide::wideCapture().store(p.group==4,std::memory_order_relaxed);
++     if(p.group==4){
++         p.info.width=p.layout.width=1920;p.info.height=p.layout.height=1080;
++         p.layout.stride=p.layout.rowBytes=p.layout.chromaStride=p.layout.chromaRowBytes=3840;
++         p.layout.chromaOffset=3840*1080;p.layout.sampleBytes=3840*1620;
++     }}
+     p.nominalDuration100ns=p.layout.duration;
+     log::info("capture-color",std::format("format={} stride={} rowBytes={} bytes={} bottomUp={} matrix={} assumed={} range={} assumed={} workingTransfer={} assumed={} (explicit transfer contract)",int(p.layout.format),p.layout.stride,p.layout.rowBytes,p.layout.sampleBytes,p.layout.bottomUp,int(p.info.color.matrix),p.info.color.matrixAssumed,int(p.info.color.range),p.info.color.rangeAssumed,int(p.info.color.transfer),p.info.color.transferAssumed));
+     if(captureAudioIsWasapi(audio)){
+@@ -2553,7 +2991,7 @@ bool CaptureCardSource::configureDevice(const SourceOpenDesc& desc) {
+     }
+     p.elgatoHdr=std::move(elgatoHdr);
+     p.magewellWanted=false;
+-    if(magewell::lowLatencyPreference()&&magewell::isProCaptureDevicePath(devicePath)){
++    if(!p.group&&!p.recoverGroup&&magewell::lowLatencyPreference()&&magewell::isProCaptureDevicePath(devicePath)){
+         const auto& l=p.layout;
+         const bool semiplanarOk=l.chromaOffset==size_t(l.stride)*l.height&&l.chromaStride==l.stride;
+         std::optional<magewell::Format> mw;
+@@ -3462,6 +3900,13 @@ SourceReadStatus CaptureCardSource::readWithWait(pipeline::FramePacket& packet,c
+         }
+         if(!p.pending){
+             if(p.frameEvent)ResetEvent(p.frameEvent);
++            // A pending stop deliberately publishes no samples. Keep the warning and
++            // recovery control available instead of treating it as a device error.
++            if(p.group||p.recoverGroup){
++                const auto state=extguide::captureGroup().state(extguide::groupClock());
++                if(state==extguide::CaptureGroup::Phase::Stopping||state==extguide::CaptureGroup::Phase::Drain)
++                    return SourceReadStatus::Waiting;
++            }
+             if(Impl::Clock::now()-p.lastFrame<=Impl::videoGapTimeout)return SourceReadStatus::Waiting;
+             noVideoAfterRun_=p.sequence==0;
+             log::warn("capture-video-gap",std::format("received={} delivered={} dropped={} nominalFps={:.3f} extent={}x{} format={} compressed={} (no new frame for 3 seconds)",
+@@ -3555,7 +4000,7 @@ void CaptureCardSource::closeGraph(bool stopped)noexcept{
      if(p.workerFrame)av_frame_free(&p.workerFrame);
      for(auto*& frame:p.compressedFree)if(frame)av_frame_free(&frame);
      p.compressedFree.clear();
@@ -16945,7 +17611,7 @@ index 76a64237620b0a34942d969949a0de0164462ab1..e159b1a13dc6ed9ffe3acf8b94c8a378
      if(p.pendingHardware)av_frame_free(&p.pendingHardware);if(p.hardwareRead)av_frame_free(&p.hardwareRead);
      p.compressedDecoder.close();
      if(p.decodeDevice){p.decodeDevice->Release();p.decodeDevice=nullptr;}if(p.decodeQueue){p.decodeQueue->Release();p.decodeQueue=nullptr;}
-@@ -3564,7 +3937,7 @@ void CaptureCardSource::closeGraph(bool stopped)noexcept{
+@@ -3564,7 +4009,7 @@ void CaptureCardSource::closeGraph(bool stopped)noexcept{
      p.sequence=p.received=p.dropped=p.lastDrop=p.pendingSequence=p.retainedRepeats=0;p.pending=p.pendingRetained=p.callbackError=p.configured=p.forceDiscontinuity=false;p.lastPts=p.readAgeMs=0;
      p.recentArrivals.clear();
      p.signalProbeEnabled=false;p.signalProbe={};p.nextSignalProbe={};
@@ -16954,6 +17620,96 @@ index 76a64237620b0a34942d969949a0de0164462ab1..e159b1a13dc6ed9ffe3acf8b94c8a378
      p.interfaceMonitor.flush();
      if (p.deviceLease) {
          CloseHandle(p.deviceLease);
+diff --git a/src/ui/bridge/Capture.cpp b/src/ui/bridge/Capture.cpp
+index e63dea890d825664e4138a0010fcefe8cdeb297b..b7936c15e0c76ecd085589b04f36a79434f46bdf 100644
+--- a/src/ui/bridge/Capture.cpp
++++ b/src/ui/bridge/Capture.cpp
+@@ -5,6 +5,10 @@
+ #include "VirtualCaptureAudioSetup.h"
+ #include <QGuiApplication>
+ #include <QWindow>
++#include <QSaveFile>
++#include <QDateTime>
++#include <QFile>
++#include "veyra/pipeline/ExtGuideCaptureGroup.h"
+ #include <algorithm>
+ #include <cmath>
+ #include <format>
+@@ -197,6 +201,74 @@ static QString captureFormatUiLabel(const source::CaptureFormat& f, const std::w
+     if(source::captureMjpegFormat(f))label+=uiText(L"（不建议使用）");
+     return label;
+ }
++bool QmlPlayerBridge::guidedStopping() const {
++    return extguide::captureGroup().state(extguide::groupClock())==extguide::CaptureGroup::Phase::Stopping;
++}
++void QmlPlayerBridge::showAfterGameClosed(){
++    extguide::captureGroup().gameClosed(extguide::groupClock());
++}
++QString QmlPlayerBridge::guidedWarning() const {
++    using P=extguide::CaptureGroup::Phase;
++    auto& guard=extguide::captureGroup();
++    const auto phase=guard.state(extguide::groupClock());
++    if(phase==P::Stopping)return QStringLiteral("Waiting for motion data to stop. Check the console helper. If it stays offline, close GTA VI before restoring the picture.");
++    if(!guard.group())return {};
++    if(phase==P::Plain)switch(guard.advice()){
++    case extguide::CaptureGroup::Advice::File:return QStringLiteral("Check the helper connection and keep just the console file matching the selected capture size and rate.");
++    case extguide::CaptureGroup::Advice::Permission:return QStringLiteral("Check the game version, motion data permission and console HDR setting.");
++    case extguide::CaptureGroup::Advice::Disk:return QStringLiteral("The app folder must be writable to protect capture after a restart. Motion data is off.");
++    default:break;
++    }
++    if(phase==P::Starting)return QStringLiteral("Checking the console picture. Keep the console resolution and capture size the same.");
++    if(phase==P::Done)return QStringLiteral("Motion data is off. Check the game version, helper, console file and capture settings before reconnecting.");
++    return {};
++}
++QVariantMap QmlPlayerBridge::guidedSetup(int console,bool unlocker,double refresh,int preferred) const {
++    QString keys[5];
++    for(const auto& f:impl_->captureFormatList){
++        if(!f.supported||f.interlaced||f.rangeCandidate||!uiText(f.pixel).startsWith(QStringLiteral("P010"),Qt::CaseInsensitive))continue;
++        for(int i=2;i<=4;++i)if(extguide::matchesCapture(i,f.width,f.height,f.fps,true)&&keys[i].isEmpty())keys[i]=utf8Of(f.key);
++    }
++    if(preferred>=2&&preferred<=4)for(int i=2;i<=4;++i)if(i!=preferred)keys[i].clear();
++    const auto& s=impl_->snapshot;
++    const bool known=s.fgCapabilityKnown&&s.applied.frameGenerationBackend==engine::FrameGenerationBackend::Dlss;
++    const auto plan=extguide::guidePlan(console!=0,unlocker,console==2,!keys[2].isEmpty(),!keys[4].isEmpty(),!keys[3].isEmpty(),
++        refresh,known?s.fgMultiFrameMax+1:4);
++    const auto failed=[](const QString& why){return QVariantMap{{"group",0},{"text",why}};};
++    if(refresh<59)return failed(QStringLiteral("Set the display to 60 or 120 Hz and check again."));
++    if(known&&s.fgMultiFrameMax<1)return failed(QStringLiteral("This GPU did not report support for DLSS Frame Generation."));
++    if(!plan.group)return failed(QStringLiteral("No matching P010 mode. Try 1080p or 1440p at 60 Hz, or use the unlocker for 1080p120. Eight-bit capture cannot carry motion data."));
++    const bool fast=plan.group<=2;
++    const QString resolution=plan.group==4?QStringLiteral("1440p"):QStringLiteral("1080p");
++    const QString file=plan.group==1?QStringLiteral("1080p120-40fps-pieces2-scene-value"):resolution+QString::number(fast?120:60)+QStringLiteral("hz-30fps");
++    const QString output=captureForceSdr()?QStringLiteral("SDR"):displayHdr()<0?QStringLiteral("check Windows HDR"):displayHdr()?QStringLiteral("HDR"):QStringLiteral("SDR");
++    QString text=QStringLiteral("PS5   %1, 120 Hz Output %2, HDR On. %3\nConsole file   %4 for your game version.\nPC   %5 Hz %6, DLSS %7X. Set AI Super Resolution to 3840 × 2160.").arg(
++        resolution,fast?QStringLiteral("Automatic"):QStringLiteral("Off"),
++        fast?QStringLiteral("Unlocker at %1 fps, its frame generation off.").arg(plan.group==1?40:30):QStringLiteral("Native 30 fps. No unlocker needed."),file)
++        .arg(plan.hz).arg(output).arg(plan.multiplier);
++    text+=QStringLiteral("\nUse a fixed refresh rate. VRR is %1. Connect the screen to the PC.").arg(
++        vrrState()==0?QStringLiteral("unknown"):vrrState()<3?QStringLiteral("unavailable"):QStringLiteral("available"));
++    if(!known)text+=QStringLiteral("\nGPU limit unknown until capture starts. Check the available multiplier before play.");
++    return {{"group",plan.group},{"key",keys[fast?2:plan.group]},{"factor",plan.multiplier},{"text",text}};
++}
++QString QmlPlayerBridge::applyGuidedProfile(int group){
++    static const char* const folders[]={"","120hz","1080p120-30","1080p60-30","1440p60-30"};
++    if(group<1||group>4||impl_->snapshot.running)return QStringLiteral("Stop capture before changing the motion profile.");
++    const QString dir=QCoreApplication::applicationDirPath()+QStringLiteral("/");
++    QFile source(dir+QStringLiteral("profiles/")+QString::fromLatin1(folders[group])+QStringLiteral("/extguide.ini"));
++    if(!source.open(QIODevice::ReadOnly))return QStringLiteral("Copy the profiles folder beside the app before applying a profile.");
++    const QByteArray bytes=source.readAll();
++    const auto settings=extguide::Settings::load(source.fileName().toStdWString());
++    if(bytes.isEmpty()||source.error()!=QFileDevice::NoError||!settings.enable||!settings.packed()||settings.pieces!=4||
++        settings.capturegroup!=group)return QStringLiteral("The motion profile does not match. Check the profiles folder.");
++    const QString dst=dir+QStringLiteral("extguide.ini");
++    if(QFile::exists(dst)&&!QFile::copy(dst,dst+QStringLiteral(".before-")+QString::number(QDateTime::currentMSecsSinceEpoch())))
++        return QStringLiteral("Could not back up the current settings. Nothing changed.");
++    QSaveFile file(dst);
++    if(!file.open(QIODevice::WriteOnly)||file.write(bytes)!=bytes.size()||!file.commit())
++        return QStringLiteral("Could not save the motion profile beside the app.");
++    return {};
++}
+ QVariantList QmlPlayerBridge::captureFormats() const {
+     return impl_->captureList(impl_->captureFormatsCache, impl_->captureDevice, {}, [this] {
+         QVariantList out;
 diff --git a/src/ui/bridge/Preferences.cpp b/src/ui/bridge/Preferences.cpp
 index f36b5bcf6ec6c039555a24dd8adc62ee960e6f5d..f865bf1b47bd8831f6958f98f96fb497aeeeed0b 100644
 --- a/src/ui/bridge/Preferences.cpp
@@ -18133,10 +18889,10 @@ index 0000000000000000000000000000000000000000..26a6a393edc6ea0261e240d839f468ef
 +    sys.exit(main(sys.argv[1:]))
 diff --git a/tools/extguide/mac/catch_test.cpp b/tools/extguide/mac/catch_test.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..547d4f10c9ccaff090179f8556c4425cbe70de13
+index 0000000000000000000000000000000000000000..ce2ffb245afafea5fde3f770e8c12292262ffab1
 --- /dev/null
 +++ b/tools/extguide/mac/catch_test.cpp
-@@ -0,0 +1,926 @@
+@@ -0,0 +1,933 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +// The glitch catch (ExtGuideCatch.h) and its reader (tools/extguide/catch_read.py) on saved captures: the host test of
@@ -19037,6 +19793,13 @@ index 0000000000000000000000000000000000000000..547d4f10c9ccaff090179f8556c4425c
 +    std::printf("glitch catch host test: %zu saved samples (%llu to %llu), on %s; output in %s\n", g_all.size(), (unsigned long long)g_all.front().number,
 +                (unsigned long long)g_all.back().number, cpuName().c_str(), g_out.c_str());
 +    const char* only = std::getenv("CATCH_ONLY");
++    // Case C searches for game pictures after 300 and 330. Reject a short or
++    // disjoint recording here, before indexing its longest continuous stretch.
++    if((!only||std::strchr(only,'c'))&&(g_clean.size()<=330||
++       std::none_of(g_clean.begin()+330,g_clean.end(),[](size_t i){return kindOf(g_all[i].bytes.data())==0;}))){
++        std::fprintf(stderr,"Case C requires a continuous stretch with a game picture at or after sample 330.\n");
++        return 2;
++    }
 +    const auto want = [only](char t) { return !only || std::strchr(only, t); };
 +    if (want('f')) testRing();
 +    if (want('h')) testH();
@@ -19393,10 +20156,10 @@ index 0000000000000000000000000000000000000000..4db2fb5156df35d906e1cd5ac762a2c8
 +}
 diff --git a/tools/extguide/mac/egs5_reader_test.cpp b/tools/extguide/mac/egs5_reader_test.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..c20d5d5a14b80726b2672e1925388393d5e6d2f1
+index 0000000000000000000000000000000000000000..23ebdc9c209f723910aea669a67a53e3633d2227
 --- /dev/null
 +++ b/tools/extguide/mac/egs5_reader_test.cpp
-@@ -0,0 +1,279 @@
+@@ -0,0 +1,304 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +// The app's reader of the EGS5 packet (FiveReader, readFivePacket, fiveCoarse in ExtGuide40.h) against the reference
@@ -19492,6 +20255,21 @@ index 0000000000000000000000000000000000000000..c20d5d5a14b80726b2672e1925388393
 +    const auto g = reader.onData(picture.view(), h, cal, 100, [&](const std::shared_ptr<Guidance>& made) { ++fits; CHECK(made && !made->mv.empty() && !made->secondSlot); });
 +    CHECK(g && reader.result() == DetailResult::Accepted && fits == 1);
 +    if (!g) return;
++    // The 60 Hz carriers have the same packet. Exercise the actual reader on
++    // the wire window after unpacking, including the new header bit and CRC.
++    for(bool wide:{false,true}){
++        auto single=picture;
++        auto bits=encodeHeaderV5({uint8_t(number),1});bits[86]=unsigned(wide);
++        uint8_t crc=0;
++        for(unsigned i=0;i<88;++i){crc^=uint8_t(bits[i]<<7);crc=uint8_t((crc<<1)^((crc&128)?7:0));}
++        for(unsigned i=0;i<8;++i)bits[88+i]=(crc>>(7-i))&1u;
++        for(unsigned i=0;i<96;++i)single.y[i]=uint16_t((bits[i]?940u:64u)<<6);
++        FiveReader receiver;
++        const auto one=parsePackedHeader5(single.view());
++        const auto decoded=receiver.onData(single.view(),one,cal,100,noFit);
++        CHECK(one.ok&&one.mode==1&&one.wide==wide&&decoded&&decoded->secondSlot&&g->secondSlot&&
++              decoded->secondSlot->packet==g->secondSlot->packet&&decoded->mv==g->mv&&decoded->depth==g->depth);
++    }
 +    // The same picture with every piece on the calling thread, and with the helper threads: the same result, and the time.
 +    double ms = 0;
 +    {
@@ -19544,7 +20322,17 @@ index 0000000000000000000000000000000000000000..c20d5d5a14b80726b2672e1925388393
 +    }
 +    CHECK(wrongTiles == 0 && fineTiles == reference->present && reader.present() == reference->present && reader.leftOut() == reference->leftOut && reader.refused() == 0 && leftOut == fit->omitted);
 +    bool sameAsCapture = false;
-+    if (original && !fit->omitted) { sameAsCapture = fine == *original; CHECK(sameAsCapture); }
++    if (original && !fit->omitted) {
++        sameAsCapture = fine == *original;
++        if (!sameAsCapture) {
++            // A layout 1 capture explicitly stores zero channels and zero tiles.
++            // Require byte identity on BOTH sides of the lossless format change.
++            // No arbitrary alternative encoding, dropped detail or bad CRC qualifies.
++            const auto legacy = encodeFrame(tiles, info);
++            const auto current = encodeFrameFit(tiles, info);
++            CHECK(legacy && *legacy == *original && current && !current->omitted && current->packet == fine);
++        }
++    }
 +    // 6 the data picture for another refresh: the same object, nothing read again; later: a frame that does not advance
 +    unsigned again = 0;
 +    const auto repeat = reader.onData(picture.view(), h, cal, 101, [&](const std::shared_ptr<Guidance>&) { ++again; });
@@ -19553,7 +20341,7 @@ index 0000000000000000000000000000000000000000..c20d5d5a14b80726b2672e1925388393
 +    std::printf("%s: frame %llu, packet %zu bytes%s: %u of %u sample words differ from the reference decoder and from the input; "
 +        "fine layer %u tiles as the reference's, %u left out%s; read in %.2f ms\n", name, (unsigned long long)number, fit->packet.size(),
 +        room < kFrameCapacity ? " (room forced small)" : "", differing, kBaseWords, fineTiles, leftOut,
-+        original && !fit->omitted ? (sameAsCapture ? "; the capture's detail packet byte for byte" : "; NOT the capture's detail packet") : "", ms);
++        original && !fit->omitted ? (sameAsCapture ? "; the capture's detail packet byte for byte" : "; legacy and current encodings checked separately") : "", ms);
 +}
 +
 +static void records(std::span<const uint32_t> base, uint64_t number) {
@@ -20247,10 +21035,10 @@ index 0000000000000000000000000000000000000000..f63e50164180b979280a336d97975857
 +}
 diff --git a/tools/extguide/mac/hud_stage_test.cpp b/tools/extguide/mac/hud_stage_test.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..eadadd88fddf0bb557e1753d3c3a93e0f79dbe1c
+index 0000000000000000000000000000000000000000..2fefe0081838f1493cd766db588a73d7967b0a36
 --- /dev/null
 +++ b/tools/extguide/mac/hud_stage_test.cpp
-@@ -0,0 +1,284 @@
+@@ -0,0 +1,292 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// SPDX-FileCopyrightText: Copyright 2026 OmarB97
 +// The HUD layer's stage (HudStage in ExtGuideHudStage.h) run on the host over a made-up D3D12 (fake_d3d12/), whose lists
@@ -20332,16 +21120,24 @@ index 0000000000000000000000000000000000000000..eadadd88fddf0bb557e1753d3c3a93e0
 +    unsigned reals=0,gens=0,blended=0,blendedDiffer=0,alone=0,missed=0,staleLaid=0;bool blendOnAtRecord=true;std::map<uint64_t,bool> blendOn;
 +    std::map<uint64_t,bool> noFg;                         // the picture was kept out of frame generation (hudinterfacefg=0 and all interface)
 +    ID3D12Resource* beforeRes=nullptr;uint64_t stageBlended=0;   // the layer before's texture, as the generated pass binds it; the stage's own count of blended frames
++#ifdef TEST_SDR
++    static constexpr bool hdr=false;
++#else
++    static constexpr bool hdr=true;
++#endif
++    static constexpr auto target=hdr?DXGI_FORMAT_R10G10B10A2_UNORM:DXGI_FORMAT_R8G8B8A8_UNORM;
 +    void make(const std::string& n){
 +        name=n;
-+        for(unsigned i=0;i<2;++i){source[i].w=kHudW;source[i].h=kHudH;source[i].format=DXGI_FORMAT_R10G10B10A2_UNORM;source[i].name=n+"-real-frame";}
-+        for(unsigned i=0;i<6;++i){frames[i].w=kHudW;frames[i].h=kHudH;frames[i].format=DXGI_FORMAT_R10G10B10A2_UNORM;frames[i].name=n+"-generated-frame";}
++        for(unsigned i=0;i<2;++i){source[i].w=kHudW;source[i].h=kHudH;source[i].format=target;source[i].name=n+"-real-frame";}
++        for(unsigned i=0;i<6;++i){frames[i].w=kHudW;frames[i].h=kHudH;frames[i].format=target;frames[i].name=n+"-generated-frame";}
 +        ID3D12Resource* const src[2]={&source[0],&source[1]};ID3D12Resource* gen[6];for(unsigned i=0;i<6;++i)gen[i]=&frames[i];
-+        if(!stage.create(&device,stager,kHudW,kHudH,DXGI_FORMAT_R10G10B10A2_UNORM,true,src,gen,6)){std::printf("create failed\n");std::exit(2);}
++        if(!stage.create(&device,stager,kHudW,kHudH,target,hdr,src,gen,6)){std::printf("create failed\n");std::exit(2);}
 +        list.onDispatch=[this](const FakeBound& b){ran(b);};
 +    }
 +    void ran(const FakeBound& b){
-+        const uint64_t frame=b.tag>>4;const unsigned sub=unsigned(b.tag&15u);const uint32_t flags=std::bit_cast<uint32_t>(b.c[2]);
++        const uint64_t frame=b.tag>>4;const unsigned sub=unsigned(b.tag&15u);const uint32_t rawFlags=std::bit_cast<uint32_t>(b.c[2]);
++        CHECK(bool(rawFlags&4u)==!hdr);
++        const uint32_t flags=rawFlags&~4u;
 +        const uint64_t saved=g_frame;g_frame=frame;
 +        ID3D12Resource* hud=b.heap->slot[b.srv];
 +        CHECK(std::bit_cast<uint32_t>(b.c[0])==kHudW&&std::bit_cast<uint32_t>(b.c[1])==kHudH&&b.c[6]==0&&b.c[7]==0);
@@ -21765,10 +22561,10 @@ index 0000000000000000000000000000000000000000..d15a5438c08685546429f3725e8e5418
 +"$work/hud_settings_test" "$work/files"
 diff --git a/tools/extguide/mac/run_hud_stage.sh b/tools/extguide/mac/run_hud_stage.sh
 new file mode 100755
-index 0000000000000000000000000000000000000000..e01c688fe3a47ccdd00fb36c5e0537b62b8b60b0
+index 0000000000000000000000000000000000000000..cca227984439f5778c28aaf7e229f9cc29e9d8aa
 --- /dev/null
 +++ b/tools/extguide/mac/run_hud_stage.sh
-@@ -0,0 +1,12 @@
+@@ -0,0 +1,15 @@
 +#!/bin/sh
 +# SPDX-License-Identifier: GPL-3.0-or-later
 +# SPDX-FileCopyrightText: Copyright 2026 OmarB97
@@ -21779,8 +22575,11 @@ index 0000000000000000000000000000000000000000..e01c688fe3a47ccdd00fb36c5e0537b6
 +tree=$(cd "$here/../../.." && pwd)
 +work=$(mktemp -d)
 +cxx=${CXX:-$(command -v clang++ || command -v g++)}
-+"$cxx" -std=c++20 -O2 -UNDEBUG -Wall -Wextra -I "$here/fake_d3d12" -I "$tree/include" -include "$here/host_crt.h" "$here/hud_stage_test.cpp" -o "$work/hud_stage_test"
-+"$work/hud_stage_test" "$@"
++for variant in HDR SDR; do
++echo "Testing $variant"
++"$cxx" -DTEST_$variant -std=c++20 -O2 -UNDEBUG -Wall -Wextra -I "$here/fake_d3d12" -I "$tree/include" -include "$here/host_crt.h" "$here/hud_stage_test.cpp" -o "$work/hud_stage_test_$variant"
++"$work/hud_stage_test_$variant" "$@"
++done
 diff --git a/tools/extguide/mac/run_present_gap.sh b/tools/extguide/mac/run_present_gap.sh
 new file mode 100644
 index 0000000000000000000000000000000000000000..094678ce7eea8362d18a897f9e85f3c14d2db2bf

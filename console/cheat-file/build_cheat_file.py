@@ -8,11 +8,11 @@
 
 A file carries our code, our starting state with the numbers of one profile, the one-byte hook, the setup and data
 switches, and three read-only checks of values the game itself keeps (buffer sizes, screen count, HDR format, frame
-time). Game code in a file: the original value of the one hook byte and, in three 60 Hz files, the seven original bytes
+time). Game code in a file: the original value of the one hook byte and, in 60 Hz files for 01.002.001, the seven original bytes
 at the close fix (see CLOSE_FIX below); the helper needs them to check before it writes and to put them back.
 
-Each profile is written once per version label in GAME_VERSIONS. The two files of a profile differ only in the
-"version" string the helper's version lock compares with the installed game; code, state and addresses are the same.
+Each profile is written once per version label in GAME_VERSIONS. The helper checks the version before writing.
+The separate close fix is only for 01.002.001 when running without an unlocker.
 
 Only a helper with the patches from ../../helper-patches understands the requirement, heartbeat, check and
 version-lock keys used here.
@@ -97,8 +97,6 @@ def load_builds():
             assert state['build_id'] == code['build_id']
             builds[profile_id] = {'dir': path.parent, 'code': code, 'state': state, 'hook': m['hook'],
                                   'layout': m['state']['field_offsets']}
-    if not builds:
-        raise SystemExit('nothing built yet: run ../stub/build.py and ../stub40/build.py first')
     builds = {p: builds[p] for p in profile_data.PROFILE_IDS if p in builds}
     # The 40 fps sender (../stub40/build.py): the numbers of its profile, its own file, and the same twelve
     # entries with the pieces switch last (see make_doc).
@@ -111,7 +109,22 @@ def load_builds():
                     'dir': path.parent, 'code': m['code'], 'state': m['state'], 'hook': m['hook'],
                     'layout': m['state']['field_offsets'], 'profile': m['profile'], 'pieces': variant,
                     'pieces_at': m['switches']['pieces'], 'pieces_words': words, 'pieces_switch': switch}
+    for group, title in GROUPS.items():
+        path = HERE.parent / ('stub40/out-pieces-%d/manifest.json' % group)
+        if path.exists():
+            m = json.loads(path.read_text())
+            assert m['group'] == group
+            builds[title.replace(' ', '').lower() + '-30fps'] = {
+                'dir': path.parent, 'code': m['code'], 'state': m['state'], 'hook': m['hook'],
+                'layout': m['state']['field_offsets'], 'profile': m['codec_profile'], 'pieces': 'scene',
+                'pieces_at': m['switches']['pieces'], 'pieces_words': '30 fps', 'pieces_switch': 'value',
+                'group': group}
+    if not builds:
+        raise SystemExit('No sender built. Run ../stub40/build.py first.')
     return builds
+
+
+GROUPS = {2: '1080p 120 Hz', 3: '1080p 60 Hz', 4: '1440p 60 Hz'}
 
 
 def label(key):
@@ -127,6 +140,10 @@ def label(key):
              'chk_buffers': 'Motion data: motion and depth buffers ready (check)',
              # The 40 fps sender's file only (entry 11): shows the sender's own picture in place of the game's while data is on.
              'pieces_value': 'Motion data: pieces picture (leave on)'}
+    if key.startswith('group_'):
+        return 'Motion data: ' + GROUPS[int(key[-1])] + ' at 30 fps (leave on)'
+    if key == 'chk_all':
+        return 'Motion data: video and buffers ready (check)'
     if key in names:
         return names[key]
     kind, number = key.rstrip('0123456789'), key[len(key.rstrip('0123456789')):]
@@ -186,8 +203,12 @@ def make_doc(file_id, build, version=GAME_VERSIONS[0]):
     assert sha(code) == build['code']['sha256'] and sha(state) == build['state']['sha256']
     assert state[layout['build_id']:layout['build_id'] + 4] == bytes.fromhex(build['code']['sha256'])[:4]
     block = state[layout['profile']:layout['profile'] + profile_data.PROFILE_SIZE]
-    assert block == profile_data.pack_profile(profile_id, layout)
-    assert not profile_data.profile_errors(block, layout)
+    target = build.get('group')
+    if target:
+        assert block == profile_data.pack_group(target, layout)
+    else:
+        assert block == profile_data.pack_profile(profile_id, layout)
+        assert not profile_data.profile_errors(block, layout)
 
     # Every file has the same twelve entries in the same order: code 1-3, state 1-3, hook, setup, the switch, three
     # checks. The helper saves on/off per game by entry number, and a saved switch wins over the file's own flag,
@@ -250,7 +271,9 @@ def make_doc(file_id, build, version=GAME_VERSIONS[0]):
               **checks(profile_id)}
     for key, group in zip(code_keys, code_groups):
         memory[key] = locations(group, code_at)
-    if profile_id in CLOSE_FIX_PROFILES and version == CLOSE_FIX_VERSION:
+    # The 60 Hz files use the new sender but run without the unlocker, just as
+    # the previous 60 Hz profiles did. Never assume this fix fits a later game.
+    if (profile_id in CLOSE_FIX_PROFILES or target in (3, 4)) and version == CLOSE_FIX_VERSION:
         # one more location in the first code entry: the entry count and every entry number stay as they are
         memory[code_keys[0]].append(dict(CLOSE_FIX))
         assert len(memory[code_keys[0]]) <= GROUP
@@ -281,6 +304,23 @@ def make_doc(file_id, build, version=GAME_VERSIONS[0]):
         heartbeat['pieces_value'] = {'_heartbeat': 'value', '_heartbeat_field': 'pieces',
                                      '_heartbeat_max': PIECES_MAX[build['pieces']],
                                      '_heartbeat_ms': 3000}
+    if target:
+        # Keep the permission at index 8 and the next file at index 12. Checks are
+        # conjunctive. The first value remains pieces because that is the one
+        # named in the helper's reply. The group defaults to zero on old apps.
+        group_key = 'group_' + str(target)
+        video = checks('1080p60' if target != 2 else '1080p120-stage2-twobank')['chk_video']
+        # The helper tests the hold on every beat. The interval changes from 2 to 1
+        # while sending. The sender checks the initial interval itself at setup.
+        memory['chk_all'] = memory['chk_buffers'] + [row for row in video if row['offset'] != 'E7BBB08']
+        requires['setup'] = ['hook', 'chk_all']
+        requires['run'] = ['setup', 'chk_all']
+        order[9:] = ['chk_all', 'pieces_value', group_key]
+        at = int(build['pieces_at'], 16) - 1
+        assert at >= STATE_AT + len(state) and len(order) == ENTRY['count']
+        memory[group_key] = [{'offset': '%X' % at, 'on': '01', 'off': '00'}]
+        heartbeat[group_key] = {'_heartbeat': 'value', '_heartbeat_field': 'group',
+                                '_heartbeat_max': 4, '_heartbeat_ms': 3000}
     assert all(len(label(key)) <= 63 for key in order)
     mods = []
     for key in order:
@@ -293,7 +333,7 @@ def make_doc(file_id, build, version=GAME_VERSIONS[0]):
         mods.append(mod)
     return {
         'name': 'Grand Theft Auto VI motion data (%s)' % (
-            TITLES[profile_id] + (', ' + build['pieces_words'] if build.get('pieces') else '')),
+            (GROUPS[target] if target else TITLES[profile_id]) + (', ' + build['pieces_words'] if build.get('pieces') else '')),
         'id': TITLE_ID,
         'version': version, '_version_lock': True, 'process': 'eboot.bin',
         'credits': credits(file_id, build),

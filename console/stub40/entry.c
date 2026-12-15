@@ -16,6 +16,15 @@
  * (docs/data-format.md, byte 48 bit 2) and runs twice in a group, before the scan and after the last data pass,
  * so the console itself decides that for every frame. Search for M40_SCENE; for the values 0 to 10 it does what the build with
  * HUD records does. */
+/* A separate 30 fps binary for each wire format. The existing 40 fps path is group 1. */
+#ifndef GFG_GROUP
+#define GFG_GROUP 1
+#endif
+#define GFG_60 (GFG_GROUP>=3)
+#define GFG_RATE (GFG_GROUP==1?3:GFG_GROUP==2?4:2)
+#define GFG_WIDTH (GFG_GROUP==4?2560:1920)
+#define GFG_HEIGHT (GFG_GROUP==4?1440:1080)
+_Static_assert(GFG_GROUP>=1&&GFG_GROUP<=4,"unknown capture format");
 #define M40_SCENE 1   /* fixed; the pass loop of group40 and the host test still read it */
 #include "../stub/setup.c"
 #include "../stub/bind.c"
@@ -77,7 +86,7 @@ enum {M40_PIECE_N=M40_PIECE_BANKS?M40_PIECE_BANKS:1,
       M40_LCM=M40_BANKS*M40_PIECE_N/M40_GCD,M40_TABLES=(3*M40_BANKS+M40_LCM-1)/M40_LCM*M40_LCM};
 _Static_assert(M40_TABLES%M40_BANKS==0,"a table page fixes its data bank");
 _Static_assert(M40_TABLES*M40_PAGE_BYTES<=MD_POOL_SIZE,"the table pool holds every page");
-enum {M40_DATA_PASSES=7,M40_PROGRAMS=M40_DATA_PASSES+2,M40_PICTURES=2*M40_BANKS+M40_PIECE_BANKS};
+enum {M40_DATA_PASSES=7,M40_PROGRAMS=M40_DATA_PASSES+2,M40_PICTURES=2*M40_BANKS+(GFG_60?0:M40_PIECE_BANKS)};
 _Static_assert(2+M40_PICTURES<=16,"buffer indices 2..15");
 /* Our picture takes the place of the game's flip, which data-first order
  * leaves as the last flip of the hooked call. A page names one pieces picture. */
@@ -127,9 +136,9 @@ enum {M40_NEW=0,M40_READY=1,M40_STOPPED=3,M40_FAILED=4,M40_MAGIC=0x3444564d,
 /* Sizes in bytes: a pass packet; the game's program header, and the room each program's copy of it has at the start
  * of the code pool; the pieces in which a cheat file writes the state (PIECE in ../cheat-file/build_cheat_file.py).
  * A frame of 40 fps in microseconds. */
-enum {M40_PACKET_BYTES=148,M40_HEADER_BYTES=304,M40_HEADER_ROOM=512,M40_WRITE_BYTES=120,M40_FRAME_US=25000};
+enum {M40_PACKET_BYTES=148,M40_HEADER_BYTES=304,M40_HEADER_ROOM=512,M40_WRITE_BYTES=120,M40_FRAME_US=GFG_GROUP==1?25000:33333};
 /* The buffer index of a page's picture of ours: behind the game's two and the data pictures. */
-#define M40_OURS_INDEX(page) (2u+2u*M40_BANKS+(page)%M40_PIECE_BANKS)
+#define M40_OURS_INDEX(page) (GFG_60?2u+2u*((page)%M40_BANKS):2u+2u*M40_BANKS+(page)%M40_PIECE_BANKS)
 typedef struct MdVideoBuffer{void*data,*metadata,*r0,*r1;} MdVideoBuffer;
 typedef struct{uint8_t bytes[80];} MdVideoAttribute;
 typedef struct{
@@ -147,6 +156,9 @@ typedef struct{
     uint8_t second_output,hdr_format,setup_request,run_request;uint8_t*rate;const uint8_t*source_header;
     uint8_t hz120;uint64_t now;
     uint8_t pieces_request;uint32_t screen_w,screen_h;const struct MdVideoBuffer*screens;
+#if GFG_GROUP != 1
+    uint8_t group_request;
+#endif
 } MdFrame;
 typedef struct {uint32_t offset,size,resource,lds_bytes;} M40Program;
 typedef struct{
@@ -235,6 +247,10 @@ static int profile_refused(const MdProfile*p){
            (p->flags&(MD_120HZ|MD_SIX_BIT))!=MD_120HZ||!p->image_bytes||(p->image_bytes&0xffffu)||p->image_bytes>MD_IMAGE_MAX;
 }
 static void put64(uint8_t*p,uint64_t v){put32(p,(uint32_t)v);put32(p+4,(uint32_t)(v>>32));}
+#if GFG_GROUP != 1 && !defined(M40_HOST)
+/* The 30 fps targets have no legacy table headers. Use their free CRC space. */
+__attribute__((section(".text.crc8n")))
+#endif
 static int restore_relative(uint8_t*dst,unsigned off,uintptr_t source){
     uint64_t v=dcb_u64(dst,off);if(v<0x1000)return 1;
     uint64_t at=(uint64_t)source+off;if(v<at||v-at>=0x1000)return 0;dcb_put_u64(dst,off,v-at);return 1;}
@@ -253,7 +269,7 @@ static int source_header(uint8_t*dst,const uint8_t*source){
 static int frame_state(const MdState*s,const MdFrame*f){const MdProfile*p=&s->profile;
     if(!(f->hz120&&f->handle&&f->handle==f->expected_handle&&f->screen_count==2&&f->second_output!=1
         &&f->hdr_format==0x18&&p->data_count==2))return 0;
-    return 1+(f->cadence==M40_FRAME_US||f->cadence==33333);}
+    return 1+(f->cadence==M40_FRAME_US||(GFG_GROUP==1&&f->cadence==33333));}
 static int frame_ok(const MdState*s,const MdFrame*f){return frame_state(s,f)==2;}
 static uint8_t crc8n(uint32_t a,uint32_t b,uint32_t c,unsigned n){
     uint32_t w[3]={a,b,c};uint8_t crc=0;for(unsigned i=0;i<n;++i){uint8_t v=(uint8_t)(w[i/4]>>(24-8*(i%4)));
@@ -300,14 +316,18 @@ static int output120_result(M40Dynamic*d,const uint8_t*record,int rc,uint64_t be
      * one slow call would stop a healthy run for good. */
     for(unsigned i=48;i<M40_RECORD_BYTES;++i)if(record[i]!=M40_RECORD_FILL){d->output_stop=1;return 0;}
     d->reserved=(uint8_t)word(record+8);
-    return word(record+8)==0xdu;
+    return word(record+8)==(GFG_60?3u:0xdu);
 }
 /* Kept out of line: inlined into the hook, the once-a-session setup costs the per-frame code about 800 bytes. */
 __attribute__((noinline)) static void setup40(MdState*s,const MdVideoApi*v,const MdFrame*f){
     M40Dynamic*d=&s->d;MdProfile*p=&s->profile;
     if(s->magic!=M40_MAGIC||s->meta_crc!=md_crc32(s->programs,sizeof(*s)-offsetof(MdState,programs))
-        ||!sync_ok(s)||profile_refused(p)||p->cadence_us!=M40_FRAME_US||p->rate_game!=3||p->rate_run!=1||p->data_count!=2||p->group_limit!=2){d->phase=M40_FAILED;d->status=17;return;}
+        ||!sync_ok(s)||profile_refused(p)||p->cadence_us!=M40_FRAME_US||p->rate_game!=GFG_RATE||p->rate_run!=1||p->data_count!=2||p->group_limit!=2){d->phase=M40_FAILED;d->status=17;return;}
+    #if GFG_GROUP == 1
     if(!frame_ok(s,f)||(*f->rate!=2&&*f->rate!=3))return;
+#else
+    if(!frame_ok(s,f)||*f->rate!=GFG_RATE||f->group_request!=GFG_GROUP)return;
+#endif
     /* The function table lives in the block that one of its functions allocates: that one by its address first. */
 #ifndef M40_HOST
     M40Runtime*r=((void*(*)(size_t))(f->base+0x8f67820))(sizeof(*r));
@@ -342,7 +362,7 @@ __attribute__((noinline)) static void setup40(MdState*s,const MdVideoApi*v,const
     if(image_scatter_create(&M40_SYS(d)->setup.image,&M40_SYS(d)->api,&M40_SYS(d)->setup,&M40_SYS(d)->diag,&M40_SYS(d)->base_sc,p->image_bytes)){setup_fail(s,1);return;}
     const unsigned banks=p->group_limit==2?M40_BANKS:1u;
     /* The data pictures of every bank, then the pieces pictures. */
-#define M40_REGISTERED (banks*2u+M40_PIECE_BANKS)
+#define M40_REGISTERED (banks*2u+(GFG_60?0u:M40_PIECE_BANKS))
     r->images[0].data=M40_SYS(d)->setup.image.va;
     for(unsigned i=0;i<M40_REGISTERED-1u;++i){
         if(image_scatter_create(&r->extra[i],&M40_SYS(d)->api,&M40_SYS(d)->setup,&M40_SYS(d)->diag,&r->extra_sc[i],p->image_bytes)){setup_fail(s,7);return;}r->images[i+1].data=r->extra[i].va;}
@@ -367,7 +387,7 @@ __attribute__((noinline)) static void setup40(MdState*s,const MdVideoApi*v,const
             ||bind_packet(s,page,S2_WRITE_WIRE_INDEX,(uintptr_t)(t+0x900),M40_W,M40_H)){setup_fail(s,12);return;}
         /* The pieces pass of this page: source descriptor at +0xa00 (written on each frame), output descriptor at
          * +0xa20 (md_set_output writes at its argument + 0x40), weights at +0xa40. */
-        if(md_set_output(t+M40_PIECES_ARGS-0x20,(uintptr_t)r->images[2*M40_BANKS+page%M40_PIECE_BANKS].data,p)
+        if(md_set_output(t+M40_PIECES_ARGS-0x20,(uintptr_t)r->images[M40_OURS_INDEX(page)-2u].data,p)
             ||bind_packet(s,page,S2_PIECES_PICK_INDEX,(uintptr_t)(t+M40_PIECES_ARGS),M40_W,M40_H)){setup_fail(s,12);return;}
         /* Two pick pictures: the second output descriptor at +0xa60 names the page's first data picture (the base
          * picture of the switch values 1 to 6), which then carries pick picture A. */
@@ -380,7 +400,7 @@ __attribute__((noinline)) static void setup40(MdState*s,const MdVideoApi*v,const
         put64(t+0xb00,(uintptr_t)(t+M40_PIECES_ARGS));put64(t+0xb08,(uintptr_t)(blocks+32640));put64(t+0xb10,(uintptr_t)packet);
         if(bind_packet(s,page,S2_PICK_SCENE_INDEX,(uintptr_t)(t+0xb00),M40_W,M40_H)){setup_fail(s,12);return;}
     }
-    v->set_attr(&r->attr,p->video_format,p->video_tiling,M40_W,M40_H,0,0,0);
+    v->set_attr(&r->attr,p->video_format,p->video_tiling,GFG_WIDTH,GFG_HEIGHT,0,0,0);
     r->register_attempted=1;d->register_rc=v->register_buffers((int32_t)f->handle,1,2,r->images,(int32_t)M40_REGISTERED,&r->attr,0,0);
     if(d->register_rc){setup_fail(s,10);return;}
     r->registered=1;d->reg_handle=f->handle;d->rate_stock=*f->rate;d->rate_valid=1;d->since_flip=2;d->phase=M40_READY;
@@ -434,7 +454,7 @@ static int scene_ok(const uint8_t*desc){return M40_DESC_IS(desc,0xc2400000u,0x3a
 static uintptr_t pieces_source(M40Dynamic*d,const MdFrame*f){
     if(!f->pieces_request)return 0;
     uintptr_t source=0;uint8_t why=0;
-    if(f->pieces_request>18u)why=M40_PIECES_VALUE;
+    if(f->pieces_request>18u||(GFG_GROUP!=1&&f->pieces_request<7u))why=M40_PIECES_VALUE;
     else if(d->flip_index>=f->screen_count)why=M40_PIECES_INDEX;
     else if(f->screen_w!=M40_SOURCE_W||f->screen_h!=M40_SOURCE_H)why=M40_PIECES_SIZE;
     else{source=(uintptr_t)f->screens[d->flip_index].data;if(!source||(source&0xffffu)){source=0;why=M40_PIECES_ADDRESS;}}
@@ -483,7 +503,7 @@ static void group40(MdState*s,const MdVideoApi*v,const MdFrame*f,const uint8_t*m
      * written; without it, no data on this frame, and after M40_ROOM_LATCH such frames in a row no more data. (The
      * scene build's own pieces pass is queued twice in a group, below; such a group has no base pass, so the room
      * of seven data passes and one pieces pass is exactly its eight passes.) */
-    if(reserve_dwords(f->dcb,passes*(MD_PASS_BYTES/4)+(2+M40_DATA_FIRST)*64+(source?MD_PASS_BYTES/4+4u+64u:0u))){++d->room_skips;if(++d->room_run>=M40_ROOM_LATCH){d->status=22;r->stop=1;}return;}
+    if(reserve_dwords(f->dcb,passes*(MD_PASS_BYTES/4)+(GFG_GROUP==2?4:2+M40_DATA_FIRST)*64+(source?MD_PASS_BYTES/4+4u+64u:0u))){++d->room_skips;if(++d->room_run>=M40_ROOM_LATCH){d->status=22;r->stop=1;}return;}
     d->room_run=0;
     /* Before anything of this group is written or queued: the GPU waits until our picture about to be rewritten
      * (shown two groups ago) has left the screen and the queue. Its base and detail pictures were flipped before it,
@@ -491,7 +511,13 @@ static void group40(MdState*s,const MdVideoApi*v,const MdFrame*f,const uint8_t*m
     if(source&&!v->wait_safe(f->dcb,f->handle,M40_OURS_INDEX(page))){source=0;d->pieces_reason=M40_PIECES_SAFE;++d->pieces_refused;}
     /* Two pick pictures (switch values 7 and 8), decided once the group is certain to carry ours: one data picture
      * with a version 5 header, then picture A, then the hooked flip with picture B. Without ours: base and detail. */
+    #if GFG_GROUP != 1
+    /* A missing picture must not leave part of a four-refresh group on the wire. */
+    if(!source)return;
+    const unsigned two=1;
+#else
     const unsigned two=source&&f->pieces_request>6u;
+#endif
     uint8_t*t=(uint8_t*)M40_SYS(d)->setup.table.va+page*M40_PAGE_BYTES;copy32(t,mv);copy32(t+0x20,z);
     MdProfile*p=&s->profile;put32(t+0x60,p->scale_x);put32(t+0x64,p->scale_y);put32(t+0x68,M40_HALF_W);put32(t+0x6c,M40_HALF_H);put32(t+0x70,p->flags);
     put32(t+0x74,p->header_static[0]);put32(t+0x78,p->header_static[1]);put32(t+0x7c,(p->header_static[2]&0xffff0000u)|((d->frames&255u)<<8)|((d->frames^255u)&255u));
@@ -502,6 +528,8 @@ static void group40(MdState*s,const MdVideoApi*v,const MdFrame*f,const uint8_t*m
     /* Version 5: lead 1, place 1 of 1, mode 3 (two pick pictures follow). The encode and scan passes are told to
      * put the base samples into the packet (bit 1 of the word at +0x224); the base pass is left out below. */
     if(two){w0+=0x00100000u;w2^=0x3000fc00u;}
+    /* Mode 1 = one pick. Bit 86 says that its partner occupies the margins. */
+    if(GFG_60)w2=(w2&~0xf00u)|(GFG_GROUP==4?0x600u:0x400u);
     /* Switch values 9 and 10: two pick pictures as with 7 and 8, and HUD records in the packet. Bit 2 of the word
      * tells the passes that the packet's HUD fields are wanted, bit 3 that the game's HUD picture is bound: its
      * descriptor, read on this frame, is at +0x80. Not found, or not a picture of that kind (hud_ok): bit 3 stays
@@ -537,7 +565,7 @@ static void group40(MdState*s,const MdVideoApi*v,const MdFrame*f,const uint8_t*m
      * pictures, bit 0 the colour form (switch value 8), bit 2 colour form 2 (switch values 15 to 18: 15 and 16
      * are 11 and 12 with it, 17 and 18 are 13 and 14 with it; ../packer/slot2_pick.cl reads the bit, and with it
      * set bit 0 changes nothing). */
-    if(two){put32(t+M40_PIECES_ARGS+0x40,0x10000000u>>(8u*((d->frames^(d->frames>>1&1u))&3u)));put32(t+M40_PIECES_ARGS+0x44,(((f->pieces_request+1u)>>2)&4u)+3u-(f->pieces_request&1u));}
+    if(two){put32(t+M40_PIECES_ARGS+0x40,0x10000000u>>(8u*((d->frames^(d->frames>>1&1u))&3u)));put32(t+M40_PIECES_ARGS+0x44,GFG_60?3u:(((f->pieces_request+1u)>>2)&4u)+3u-(f->pieces_request&1u));}
     else
     if(source){
         put32(t+M40_PIECES_ARGS+0x40,s->weights[piece_table][d->frames&3u]);put32(t+M40_PIECES_ARGS+0x44,piece_colour);
@@ -552,7 +580,7 @@ static void group40(MdState*s,const MdVideoApi*v,const MdFrame*f,const uint8_t*m
      * pick pictures when the scan then left bit 2 of byte 48 clear. The pass tells its two runs apart by the frame
      * counter: the word at +0xa48 is the value the scan is given at +0x318 and stores in the header. Every other
      * value: the order as before, the pieces pass last. */
-    {const unsigned sc=source&&f->pieces_request>10u,n=passes+(source?1u+sc:0u);
+    {const unsigned sc=source&&(GFG_60||f->pieces_request>10u),n=passes+(source?1u+sc:0u);
     if(sc)put32(t+M40_PIECES_ARGS+0x48,d->frames);
     for(unsigned k=two;k<n;++k){
         unsigned id=k-(sc&&k>3u);
@@ -588,8 +616,17 @@ static void group40(MdState*s,const MdVideoApi*v,const MdFrame*f,const uint8_t*m
     /* A base picture that is on its way to the screen is always followed by our picture (its header has the pieces
      * bit set, and so stays true), also when the detail flip is then refused. */
     /* Two pick pictures: the data picture's flip, then A's. With A's flip refused the hooked flip shows A (below). */
+#if GFG_GROUP == 1
     for(unsigned i=0;i<2;++i){uint32_t*rc=v->flip(f->dcb,f->handle,2+bank*2+(i^two),f->mode,-1);v->dirty(f->ctx);
         if(!rc){flip_refused(d,v,f->handle);if(i&&two)goto ours_a;if(i&&source)goto ours;return;}++d->flips;}
+#else
+    /* At 30/120 the final two refreshes show the same B. The GPU wait above
+     * covers B and all earlier flips of that bank. Never queue a third pick. */
+    for(unsigned i=0;i<(GFG_60?1u:GFG_GROUP==2?3u:2u);++i){
+        const unsigned image=i==2u?M40_OURS_INDEX(page):2+bank*2+(i^two);
+        uint32_t*rc=v->flip(f->dcb,f->handle,image,f->mode,-1);v->dirty(f->ctx);
+        if(!rc){flip_refused(d,v,f->handle);if(i==1&&two)goto ours_a;if(i&&source)goto ours;return;}++d->flips;}
+#endif
     d->refused_run=0;
     ++d->groups;if(p->group_limit==1)r->stop=1;
     if(!source)return;
@@ -634,7 +671,17 @@ __attribute__((noinline)) static void tick40(MdState*s,const MdVideoApi*v,const 
     if(!descriptors)++d->descriptor_skips;
     int allowed=watch_allows(d);
     int wanted=allowed&&f->setup_request&&f->run_request&&!d->runtime->stop&&good&&descriptors;
-    if(rate40(s,f,wanted))group40(s,v,f,mv,z);
+    #if GFG_GROUP != 1
+    wanted=wanted&&f->group_request==GFG_GROUP&&f->pieces_request>=7u&&f->pieces_request<=18u;
+#endif
+    if(rate40(s,f,wanted)){
+        group40(s,v,f,mv,z);
+#if GFG_GROUP != 1
+        /* Two plain flips in a row mean the queue is no longer pacing the game.
+         * Return its interval and let the reader stop before considering another request. */
+        if(d->since_flip>=2){d->slow_hold=30;*f->rate=GFG_RATE;d->rate_owned=d->rate_previous=0;}
+#endif
+    }
     watch40(d,f,!d->since_flip); /* since_flip is 0 only when this flip queued a group */
     if(!f->setup_request&&d->since_flip>=M40_DRAIN_FRAMES&&!d->rate_owned&&!d->game_owned){
         d->unregister_rc=v->unregister_buffers((int32_t)d->reg_handle,1);
@@ -679,6 +726,9 @@ uint32_t*md_hook_impl(void*ctx,void*dcb,uint32_t handle,uint32_t index,uint32_t 
       (uint8_t*)(base+0xe7bbb08),(const uint8_t*)(base+0xa3f0d28),0,0
       ,*(const uint8_t*)(base+M40_PIECES_OFF),*(const uint32_t*)(base+M40_SCREEN_W_OFF),*(const uint32_t*)(base+M40_SCREEN_H_OFF),
       (const MdVideoBuffer*)(base+M40_SCREENS_OFF)
+#if GFG_GROUP != 1
+      ,*(const uint8_t*)(base+M40_PIECES_OFF-1u)
+#endif
       };
     if(handle==f.expected_handle)f.hz120=(uint8_t)read120(&s->d,base,handle,&f.now);
     return hook_order(s,&v,&f,index,arg);

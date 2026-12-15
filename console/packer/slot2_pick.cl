@@ -159,8 +159,20 @@ __kernel void pick_scene(__constant const uint8 *desc,__global uint *extras,__gl
         __asm__ volatile("s_waitcnt_vscnt null, 0x0" :: "v"(ar),"v"(ag),"v"(ab),"v"(br),"v"(bg),"v"(bb):"memory");
         sa=(uint4)(ar,ag,ab,0u);sb=(uint4)(br,bg,bb,0u);
     }
+#if GFG_GROUP >= 3
+    // One image per frame. A retains the same phase as the first 120 Hz pick.
+    k_put_a(desc[3],(uint2)(x,y),k_out(sa,mb,form));
+#if GFG_GROUP == 4
+    // 1920 x 840 partner samples exactly fill the lower and right margins.
+    if(y>=120u && y<960u){
+        uint2 dst=y<480u?(uint2)(x,y+960u):(uint2)(1920u+x%640u,y-480u+(x/640u)*480u);
+        k_put_b(desc[1],dst,k_out(sb,ma,form));
+    }
+#endif
+#else
     k_put_b(desc[1],(uint2)(x,y),k_out(sb,ma,form));
     k_put_a(desc[3],(uint2)(x,y),k_out(sa,mb,form));
+#endif
     if(bound){
         bad=s_sum(scratch,bad,lane);
         if(lane==0u&&bad){__atomic_fetch_add(extras+K_TOTAL_WORD,bad,__ATOMIC_RELAXED);__atomic_fetch_add(extras+K_FRAME_WORD,bad,__ATOMIC_RELAXED);}

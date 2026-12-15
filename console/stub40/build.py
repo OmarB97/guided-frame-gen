@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: Copyright 2026 OmarB97
-"""Build the 40 fps sender (120 Hz output, two data pictures per game frame) and its starting state.
+"""Build one capture profile and its starting state. The default is 40 fps on a 120 Hz output.
 
 Needs clang, ld.lld, objdump and llvm-mc. No game file is read. All game addresses are numbers relative to the
 01.002.001 executable base.
 
   python3 build.py          builds into out/ and compares the result with the hashes below
   python3 build.py --any    builds without that comparison
+  python3 build.py --group=N   1 Pro 40 fps, 2 1080p120 at 30 fps, 3 1080p60 at 30 fps, 4 1440p60 at 30 fps
 
 Tools are taken from PATH. To use others, set CLANG, LD_LLD, OBJDUMP and LLVM_MC to their paths. The published
 hashes come from LLVM 23.1.2 (clang, ld.lld and llvm-mc 23.1.2); other versions compile the same source to
@@ -38,6 +39,13 @@ LD_LLD = os.environ.get('LD_LLD', 'ld.lld')
 OBJDUMP = os.environ.get('OBJDUMP', 'objdump')
 GAME_VERSION = '01.002.001'
 PROFILE = '1080p120-40fps'
+GROUP = int(sys.argv[1].split('=')[1]) if len(sys.argv) > 1 and sys.argv[1].startswith('--group=') else 1
+if GROUP not in (1, 2, 3, 4):
+    raise SystemExit('expected --group=1, 2, 3 or 4')
+os.environ['GFG_GROUP'] = str(GROUP)
+if GROUP != 1:
+    OUT = ROOT / ('out-pieces-' + str(GROUP))
+    O = OUT.name
 
 
 def c_number(name):
@@ -81,7 +89,7 @@ RATE_AT = 0xE7BBB08
 FLIP_STUB = 0x8F69210   # the game's flip call goes here; the hook changes one byte of the call's distance
 assert CODE_AT - FLIP_STUB == (HOOK_NEW - HOOK_OLD) << 8
 STATE_MAGIC = c_number('M40_MAGIC')
-FAMILY_FLAGS = ['-DMD_FLEX_IMAGE', '-DMD_BUILD_FAMILY=120', '-DMD_BUILD_STAGE=2']
+FAMILY_FLAGS = ['-DMD_FLEX_IMAGE', '-DMD_BUILD_FAMILY=120', '-DMD_BUILD_STAGE=2', '-DGFG_GROUP=' + str(GROUP)]
 # Numbers fixed in entry.c that the manifest names: our pictures of the game picture and the data pictures, each
 # used in turn; the most flips that may wait in the queue; how long to wait for room in it (0: never).
 PIECE_BANKS, DATA_BANKS, QUEUE_LIMIT, QUEUE_WAIT_MS = (
@@ -184,6 +192,10 @@ def make_state(layout, bundle, programs, code_digest):
     # setup check refuses it as well).
     assert not profile_data.standard_values(PROFILE)['flags'] & profile_data.SIX_BIT
     assert not profile_data.profile_errors(profile, layout)
+    if GROUP != 1:
+        # The wire window, grid, headers and dispatch scales stay at 1080p.
+        # Only the registered surfaces and game clock vary.
+        profile = profile_data.pack_group(GROUP, layout)
     state[layout['profile']:] = profile
     struct.pack_into('<I', state, layout['meta_crc'], zlib.crc32(state[layout['programs']:]))
     # Everything before `magic` is the sender's working memory. It must start as zeros, and it must not share a
@@ -213,13 +225,19 @@ def main():
     (OUT / 'state.bin').write_bytes(state)
 
     run(CLANG, '-std=c11', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-Wall',
-        '-Wextra', '-Werror', '-Wno-unused-function', *FAMILY_FLAGS, 'host_test.c', '-o', O + '/host_test')
+        '-Wextra', '-Werror', '-Wno-unused-function', *FAMILY_FLAGS, '-DM40_STATE_FILE="' + O + '/state.bin"',
+        'host_test.c' if GROUP == 1 else 'host_group.c', '-o', O + '/host_test')
     host = run(O + '/host_test').strip()
     assert host.endswith('PASS (host mocks)'), host
 
     matches = (sha(code), sha(state)) == (PUBLISHED['code'], PUBLISHED['state'])
+    if GROUP != 1:
+        trace = [line for line in host.splitlines() if line.startswith('wire ')]
+        assert len(trace) == 320
+        (OUT / 'wire.trace').write_text('\n'.join(trace) + '\n')
+        host = host.splitlines()[-1]
     manifest = {
-        'game_version': GAME_VERSION,
+        'group': GROUP, 'game_version': GAME_VERSION,
         'addresses_are': 'relative to the game executable load base',
         'tools': versions,
         'matches_published': matches,
@@ -249,15 +267,28 @@ def main():
         'programs': programs,
         'host_test': host,
     }
+    if GROUP != 1:
+        manifest['codec_profile'] = manifest.pop('profile')
+        manifest['profile'] = {2: '1080p120hz', 3: '1080p60hz', 4: '1440p60hz'}[GROUP] + '-30fps'
+        manifest['switches']['group'] = hex(PIECES_AT - 1)
+        assert STATE_AT + len(state) <= PIECES_AT - 1 and STATE_KEEP_OUT[1] <= PIECES_AT - 1
+        manifest['pieces'].update(
+            pictures=2, first_index=6 if GROUP == 2 else 2,
+            refreshes=['data', 'A', 'B', 'B'] if GROUP == 2 else ['data', 'A + margins' if GROUP == 4 else 'A'],
+            tables={'A': [0, 1, 3, 2], 'B': [3, 2, 0, 1]},
+            switch_values={'7..18': 'picks with the selected group', 'other': 'plain game'},
+            state_room_below_switch=PIECES_AT - 1 - STATE_AT)
     (OUT / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print('compiler: %s; linker: %s' % (versions['clang'], versions['ld.lld']))
-    print('40 fps sender code %d bytes of %d in five places, %s build %s' % (code_bytes, code_room, sha(code),
+    print('%d fps sender code %d bytes of %d in five places, %s build %s' % (40 if GROUP == 1 else 30, code_bytes, code_room, sha(code),
                                                                               digest[:4].hex()))
     for place in places['ranges']:
         print('  %d bytes of %d at %s' % (place['bytes'], place['room'], place['at']))
     print('state %d bytes of %d, %s' % (len(state), STATE_ROOM, sha(state)))
     print(host)
-    if matches:
+    if GROUP != 1:
+        print('30 fps group %d built and checked' % GROUP)
+    elif matches:
         print('matches the published build')
     elif '--any' in sys.argv[1:]:
         print('differs from the published build (--any: not an error)')

@@ -2,6 +2,10 @@
 <!-- SPDX-FileCopyrightText: Copyright 2026 OmarB97 -->
 # Profiles
 
+For [2.1 testing](../../docs/setup-2.1.md), the original PS5 and Pro at 30 fps use one build per capture format. All three use the same 1920 × 1080 data window and a 960 × 540 motion grid. The 1440p format carries additional picture samples in the margins. The Pro at 40 fps keeps its existing file.
+
+## Earlier profiles
+
 A profile is the set of numbers that depend on the console's output: picture size, rhythm, data layout and level
 form. `profile_data.py` writes them as a 176-byte block with a CRC-32; the build puts the block into the stub's
 starting state, and the stub checks it before it sets anything up. One program and one code build serve every 60 Hz

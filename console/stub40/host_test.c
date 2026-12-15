@@ -57,7 +57,7 @@ static const MdApi api={reserve,direct_size,allocate,map,unmap,release,
                         typeprotect,shader,game_malloc,game_free,protect,query};
 static void attribute(MdVideoAttribute *p,uint64_t fmt,uint32_t tile,uint32_t w,uint32_t h,
                       uint64_t o,uint32_t d,uint64_t clear){
-    assert(p&&fmt==UINT64_C(0x8100070422000000)&&tile==0&&w==1920&&h==1080&&!o&&!d&&!clear);
+    assert(p&&fmt==UINT64_C(0x8100070422000000)&&tile==0&&w==GFG_WIDTH&&h==GFG_HEIGHT&&!o&&!d&&!clear);
 }
 static int register_buffers(int32_t handle,int32_t set,int32_t start,MdVideoBuffer *b,int32_t count,
                             MdVideoAttribute *attr,int32_t category,void *option){
@@ -67,17 +67,26 @@ static int register_buffers(int32_t handle,int32_t set,int32_t start,MdVideoBuff
     ++register_calls;return 0;
 }
 static int unregister_buffers(int32_t handle,int32_t set){assert(handle==42&&set==1);++unregister_calls;return 0;}
+#if GFG_GROUP != 1
+static unsigned wire_index[4], wire_count, reject_slot;
+#endif
 static uint32_t *flip(void *dcb,uint32_t handle,uint32_t index,uint32_t mode,int64_t arg){
     static uint32_t result=1,game_result=2;
     if(arg!=-1){   /* the game's own flip (data-first order only): its own index and argument */
         assert(dcb&&handle==42&&mode==9&&arg==0x1234567890ll);
         if(expect_game_index>=0)assert(index==(uint32_t)expect_game_index);else assert(index<2);
         last_game_shown=index;game_flip_cursor=(uintptr_t)dcb_u64(dcb,0x10);data_flips_at_game_flip=flip_calls;++game_flips;return &game_result;}
+#if GFG_GROUP != 1
+    assert(dcb&&handle==42&&mode==9&&wire_count<3&&index>=2&&index<2+registered_count);
+    if(reject_slot==wire_count+1u)return 0;
+    wire_index[wire_count++]=index;
+#else
     /* group g shows bank g%M40_BANKS: base index 2+bank*2, then detail 3+bank*2 */
     assert(dcb&&handle==42&&index==2u+((flip_calls/2u)%M40_BANKS)*2u+((flip_calls&1u)^expect_two)&&mode==9&&arg==-1);
     if(fail_data_flip){fail_data_flip=0;return 0;}   /* a refused data flip, on request */
     if(fail_second_flip&&(flip_calls&1u)){fail_second_flip=0;return 0;}   /* a refused detail flip, on request */
     data_flip_cursor[flip_calls&1u]=(uintptr_t)dcb_u64(dcb,0x10);
+#endif
     ++flip_calls;return &result;
 }
 static void dirty(void *ctx){assert(ctx==(void*)0x1234);}
@@ -924,7 +933,7 @@ static void two_cases(void){
      pgroup3(c,0);assert(d->room_skips==1);pend(c);}
 }
 static void pieces_cases(void){
-    _Static_assert(M40_PROGRAMS==9&&M40_PICTURES==2*M40_BANKS+M40_PIECE_BANKS,"pieces counts");
+    _Static_assert(M40_PROGRAMS==9&&M40_PICTURES==2*M40_BANKS+(GFG_60?0:M40_PIECE_BANKS),"pieces counts");
     /* a. Switch off: the plain group and the game's own picture. */
     {PCase *c=pbegin();c->f.pieces_request=0;pwarm(c);
      for(unsigned g=0;g<2*M40_TABLES+1;++g)pplain(c,g&1u);

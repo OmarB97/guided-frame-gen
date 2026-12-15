@@ -161,7 +161,10 @@ def standard_values(profile_id):
 
 
 def pack_profile(profile_id, offsets):
-    values = standard_values(profile_id)
+    return pack_values(standard_values(profile_id), offsets)
+
+
+def pack_values(values, offsets):
     base = offsets['profile']
     assert offsets['profile_bytes'] == PROFILE_SIZE
     block = bytearray(PROFILE_SIZE)
@@ -298,3 +301,23 @@ def profile_errors(block, offsets):
             (p['flags'] & RATE_120HZ and not p['mode_count'])):
         bad.append('mode pair / output size')
     return bad
+
+
+def pack_group(group, offsets):
+    """EGS5 uses the same 960x540 grid in a 1920x1080 data window on both cables."""
+    assert group in (2, 3, 4)
+    values = standard_values('1080p120-40fps')
+    surface = standard_values('standard-v2' if group == 4 else '1080p60')
+    for key in ('out_w', 'out_h', 'out_desc', 'image_bytes'):
+        values[key] = surface[key]
+    values.update(cadence_us=33333, rate_game=4 if group == 2 else 2)
+    # The encoder family tag identifies the packet codec. The mode word identifies the cable.
+    values['mode_words'] = (8, 0xffffffff, 13 if group == 2 else 3) + (0,) * 9
+    block = pack_values(values, offsets)
+    decoded = unpack_profile(block, offsets)
+    assert all(decoded[k] == v for k, v in values.items())
+    assert zlib.crc32(block[:-4]) == decoded['crc32']
+    assert decoded['image_bytes'] == (15728640 if group == 4 else 9437184)
+    assert decoded['out_desc'][2] == input_words(decoded['out_w'], decoded['out_h'])[2]
+    assert (decoded['grid_w'], decoded['grid_h'], decoded['lead']) == (960, 540, 1)
+    return block

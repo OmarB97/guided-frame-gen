@@ -16,7 +16,7 @@ If you just want to play, you don't need anything in this folder. [docs/setup.md
 
 ## What the patch changes
 
-It touches 99 files, 75 new and 24 changed, and adds about 20,400 lines.
+The [2.1 test profiles](../docs/setup-2.1.md) add capture selection for the original PS5 and PS5 Pro, 30 fps delivery to 60 or 120 Hz screens and SDR output. Keep the profiles and the app from the same build.
 
 - Readers for the data frames, both the v2.0 layout and the older ones from v1.0.2.
 - The step that builds the 4K frame from the two frames the console sends per game frame.

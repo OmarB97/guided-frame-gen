@@ -12,7 +12,7 @@ With Python 3 and a C++20 compiler, run the following from this directory. On Wi
 python run_receiver_tests.py <patched-veyra-source>
 ```
 
-The runner builds nineteen programs in a temporary directory (twenty-four with `--p010`). It checks picture timing, header offsets, repeat handling, base and detail matching, camera alignment, the event recorder, freeze detection, and the rules for unreadable or scaled data pictures. Six small traces in `traces/` replay recorded capture sequences through the 40 fps delivery rules. A trace holds one line of numbers per capture sample (what kind of picture it was, its header counter and lead, what the reader made of it, a fingerprint of the base data) and no picture content. `../tools/capture_trace.cpp` writes one from a raw dump.
+The runner builds twenty programs in a temporary directory (twenty-five with `--p010`). It checks picture timing, header offsets, repeat handling, base and detail matching, camera alignment, the event recorder, freeze detection, and the rules for unreadable or scaled data pictures. Six small traces in `traces/` replay recorded capture sequences through the 40 fps delivery rules. A trace holds one line of numbers per capture sample (what kind of picture it was, its header counter and lead, what the reader made of it, a fingerprint of the base data) and no picture content. `../tools/capture_trace.cpp` writes one from a raw dump.
 
 | Trace | Where it comes from | What it pins down |
 | --- | --- | --- |
@@ -33,6 +33,19 @@ python run_receiver_tests.py <patched-veyra-source> --p010
 ```
 
 This generates P010 frames at both 60 Hz capture sizes, 2560 × 1440 and 1920 × 1080, with the data picture before its game picture, and checks the baseline decoder plus the path from the captured header to picture pairing at each size. It covers 18 picture slots, a lost data sample, counter wrap, repeated input, all four header lead values and all four configured offsets. It also checks that a changed lead bit with an unchanged checksum is rejected.
+
+## Check the 2.1 profiles
+
+Build all four [console profiles](../../console/cheat-file/README.md) first. From this directory on macOS with Clang and Python 3, run the following. The work folder must already exist. Each run keeps its own results.
+
+```sh
+python3 run_profiles.py <patched-veyra-source> ../../console <work-folder> --helper <patched-helper>/payload/include
+sh kernel_emulator/run_carrier.sh
+```
+
+The first command sends the built headers through the PC reader, checks the four settings files, simulates the helper connection, and tests the SDR rules. The optional helper path adds a check of its value handling. The second command checks all four sample positions against the RGB reference on Apple silicon.
+
+For a continuous older recording, build `replay_capture_guard.cpp` like the other reader tests and pass the folder of numbered 1080p P010 files, the first number, the count and the built `console/stub40` directory. It combines recorded picture rows with new sender headers. This tests the decision to pass each picture. Only a live run measures the display.
 
 ## 60 Hz decider
 

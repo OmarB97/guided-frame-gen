@@ -77,6 +77,8 @@ def elf(path):
 def main():
     OUT.mkdir(exist_ok=True)
     entries = []
+    if os.environ.get('GFG_GROUP') in ('3', '4'):
+        COMPILE.append('-DGFG_GROUP=' + os.environ['GFG_GROUP'])
     for source, names in SOURCES:
         stem = Path(source).stem
         listing, obj = OUT / (stem + '.amdpal.s'), OUT / (stem + '.full.o')
